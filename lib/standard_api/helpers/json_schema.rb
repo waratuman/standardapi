@@ -434,17 +434,19 @@ module StandardAPI
         # The server sets what it assigns, whatever's sent
         assigned = write_policy.assigned_attribute_names
 
-        write_policy.writable.each do |entry|
-          name, permit = entry.is_a?(Hash) ? entry.first : [entry, nil]
-          name = name.to_s
-          # A json column is permitted as a value and as an object
+        write_policy.writable_attributes.each do |name, takes|
+          # A nested record's id is described already
           next if properties.key?(name) || assigned.include?(name)
 
-          # A permitted shape without a definition only says what it is
-          properties[name] = if permit.nil? || definitions.key?(name)
-            json_schema_attribute_write(model, name, policy: policy)
+          # What's writable without a definition only says what it is
+          properties[name] = if definitions.key?(name)
+            json_schema_attribute_write(model, name, takes: takes, policy: policy)
+          elsif takes[:kind] == :array || takes[:permit] == []
+            { 'type' => 'array' }
+          elsif takes[:kind] == :permit
+            { 'type' => 'object' }
           else
-            permit == [] ? { 'type' => 'array' } : { 'type' => 'object' }
+            {}
           end
           required << name if !nested && definitions.dig(name, :required)
         end
@@ -464,15 +466,27 @@ module StandardAPI
       # when the definition is read only: an attr_readonly attribute, which
       # can be set on create but not changed, or one the Policy says is.
       # +permitted+ is for a foreign key a writable association permits,
-      # which the definition may have as read only.
-      def json_schema_attribute_write(model, name, permitted: false, policy: nil)
+      # which the definition may have as read only. +takes+ is what the Policy
+      # says it takes (Policy#writable_attributes): a json column takes an
+      # object, or with a +permit+ what that permits, ie. <tt>[]</tt> an array.
+      def json_schema_attribute_write(model, name, permitted: false, takes: nil, policy: nil)
         definition = json_schema_definitions(model, policy)[name.to_s]
         return {} if !definition
 
-        schema = json_schema_value(model, definition, validations: true)
+        json = takes && %w(json jsonb).include?(definition[:type]) && !definition[:array]
+        schema = if !json
+          json_schema_value(model, definition, validations: true)
+        elsif takes[:kind] == :json || takes[:permit] == {}
+          { 'type' => 'object' }
+        elsif takes[:permit] == []
+          { 'type' => 'array' }
+        else
+          {}
+        end
         schema = { 'type' => 'array', 'items' => schema } if definition[:array]
-        # Only a NOT NULL column can't be null
-        schema = json_schema_nullable(schema) if definition[:null] != false
+        # Only a NOT NULL column can't be null, and a permit drops null, as
+        # strong parameters do
+        schema = json_schema_nullable(schema) if definition[:null] != false && !(json && takes[:kind] == :permit)
 
         # For an array these describe the array, not its items
         schema['readOnly'] = true if definition[:read_only] && !permitted
