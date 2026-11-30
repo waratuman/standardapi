@@ -27,7 +27,7 @@ class PolicyWritableTest < ActionDispatch::IntegrationTest
     assert_equal({ 'make' => { kind: :scalar }, 'password' => { kind: :scalar } }, writable_attributes(policy))
   end
 
-  test 'writable takes any JSON value for a json column' do
+  test 'writable takes an object or null for a json column' do
     Camera.stubs(:type_for_attribute).returns(ActiveRecord::Type::Json.new)
     assert_equal({ 'make' => { kind: :json } }, writable_attributes(empty_policy_class { attribute :make, writable: true }))
   end
