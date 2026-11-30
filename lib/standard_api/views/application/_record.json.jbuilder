@@ -1,5 +1,5 @@
 policy = record_policy(record, local_assigns[:policy])
-policy.attributes.each do |definition|
+policy.rendered_attributes(includes).each do |definition|
   serialize_attribute(json, record, definition[:name], definition[:type]&.to_sym)
 end
 

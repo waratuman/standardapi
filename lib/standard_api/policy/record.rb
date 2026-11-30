@@ -41,6 +41,15 @@ module StandardAPI
         end
       end
 
+      # The definitions of the attributes it renders for +includes+, the
+      # sanitized +include+ param: #attributes, less those declared
+      # <tt>autoinclude: false</tt> that +includes+ doesn't ask for
+      def rendered_attributes(includes)
+        attributes.reject do |definition|
+          definition[:autoinclude] == false && !(includes.respond_to?(:key?) && includes.key?(definition[:name].to_s))
+        end
+      end
+
       def attribute?(name)
         (@attribute_names ||= attributes.map { |definition| definition[:name] }.to_set).include?(name.to_s)
       end

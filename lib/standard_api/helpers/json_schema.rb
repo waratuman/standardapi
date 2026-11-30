@@ -351,7 +351,7 @@ module StandardAPI
         # What the Policy leaves out of every record, ie. an association it
         # doesn't declare, isn't described
         policy = controller.record_policy(model, through)
-        properties = policy.attributes.to_h do |definition|
+        properties = policy.rendered_attributes(includes).to_h do |definition|
           [definition[:name].to_s, json_schema_attribute_read(model, definition)]
         end
         # Columns are always rendered. Other attributes may not be loaded, ie.
@@ -813,6 +813,12 @@ module StandardAPI
 
         permit.each do |name, entry|
           next if StandardAPI::Controller::RESERVED_INCLUDE_KEYS.include?(name.to_s)
+
+          # An attribute declared autoinclude: false is only asked for
+          if entry[:attribute]
+            properties[name.to_s] = { 'enum' => [true, 'true'] }
+            next
+          end
 
           association = model&.reflect_on_association(name)
           sub_name = "#{prefix.to_s.delete_suffix('Include')}#{name.to_s.camelize}Include"
