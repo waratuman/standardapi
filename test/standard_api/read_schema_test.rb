@@ -159,7 +159,7 @@ class ReadSchemaTest < ActionDispatch::IntegrationTest
   end
 
   test 'Controller#read_schema.json include not permitted' do
-    get read_schema_properties_path(format: 'json'), params: { include: 'agree_to_terms' }
+    get read_schema_properties_path(format: 'json'), params: { include: 'not_declared' }
 
     assert_response :bad_request
   end

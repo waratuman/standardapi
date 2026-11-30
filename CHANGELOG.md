@@ -418,6 +418,17 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
   raises `ArgumentError` once the Policy checks an include. `computed` takes
   `policy`, `policies`, `types`, `if`, `unless` and `params`, but not
   `orderable`, `filterable` or `writable`.
+- `autoinclude:` on `attribute`, `association` and `computed` says whether
+  it renders without the `include` param asking for it: `true` by default
+  for an attribute, which `autoinclude: false` renders only when asked for
+  by name (`include[notes]`), and `false` for an association or computed
+  method, which `autoinclude: true` renders whatever the param. What's
+  autoincluded renders at every level, preloaded and cached as what's asked
+  for is, and stops below records of a model and Policy already on the
+  path. Any declared attribute can be named in the `include` param, a no-op
+  for one that renders anyway, with nothing nested under it (a 400). Each
+  attribute definition has an `autoinclude` key, and the read and query
+  schemas describe what renders and what can be asked for.
 - A computed method can take params from the request, nested
   in its include under `params`, ie. `include[history][params][status]=inactive`
   calls `history(status: 'inactive')`. `computed :history, params:` says

@@ -440,9 +440,27 @@ below it:
 A method declared with `association`, or an association declared with
 `computed`, raises `ArgumentError` once the Policy checks an include.
 
-An association only renders when the `include` param asks for it. On
-`#create` and `#update`, so do the associations written through nested
-attributes (see [Writes](#writes)), where the Policy declares them.
+An association or computed method only renders when the `include` param asks
+for it. On `#create` and `#update`, so do the associations written through
+nested attributes (see [Writes](#writes)), where the Policy declares them.
+
+`autoinclude` changes that: an attribute renders whether it's asked for or
+not, unless it's declared `autoinclude: false`, and an association or
+computed method only when asked for, unless it's declared `autoinclude: true`:
+
+    class PhotoPolicy < StandardAPI::Policy
+      attribute :exif_raw, autoinclude: false   # only with include[exif_raw]
+      association :account, autoinclude: true   # whatever the include param
+    end
+
+What's autoincluded renders at every level, ie. the account of each photo an
+included album has, and is preloaded and cached as what's asked for is. Below
+records of a model and Policy already on the path, nothing more is
+autoincluded, so Policies autoincluding each other end. Any attribute the
+Policy declares can be named in the `include` param, which renders one
+declared `autoinclude: false` and is a no-op for the rest, so changing
+`autoinclude` doesn't reject a client that asks for it. Nothing can be
+nested under an attribute's include.
 
 Declarations are checked for the model, with a `nil` record: `if` and `unless`
 don't stop an association from being asked for, only from rendering, and one
@@ -589,6 +607,7 @@ attributes share their definitions before the Policy sees them.
 | `read_only`      | Not `writable` in the Policy, only writable on create, or readonly on the model (`attr_readonly`)           |
 | `required`       | NOT NULL and writable on create (`writable` in the Policy, not auto populated), or validated for presence or acceptance without `allow_nil`. An `attr_readonly` attribute can be set on create, so it can be both `read_only` and `required` |
 | `validations`    | `[{ kind: :length, options: { maximum: 12 } }, ...]`                                                        |
+| `autoinclude`    | Whether it renders without the `include` param asking for it. `true` unless the Policy declares it `autoinclude: false` |
 
 An attribute the model declares without a column (`attribute :nickname,
 :string` in the model) has `nil` for `default`, `null`, `comment` and

@@ -108,7 +108,15 @@ module StandardAPI
     #   # include[subject][owner][where][name]: Account#owner and
     #   # Property#owner are both checked, so it's rejected unless both their
     #   # Policies make name filterable
-    def sanitize_candidate_includes(includes, candidates, polymorphic: false)
+    #
+    # What one of their Policies declares <tt>autoinclude: true</tt> is
+    # included without being asked for, at every level, so it's preloaded
+    # and cached as what's asked for is. +path+ is the candidates of the
+    # levels above: below records of candidates already on it, nothing more
+    # is autoincluded, so Policies autoincluding each other end. A declared
+    # attribute can be included by name, which renders one declared
+    # <tt>autoinclude: false</tt>, with nothing nested under it.
+    def sanitize_candidate_includes(includes, candidates, polymorphic: false, path: [])
       # name => [model, what its Policy declares of it, the Policy], for each
       # declaring it
       declared = Hash.new { |hash, key| hash[key] = [] }
@@ -122,8 +130,28 @@ module StandardAPI
       mixed = !polymorphic && candidates.map(&:first).uniq.size > 1
       permitted = ActiveSupport::HashWithIndifferentAccess.new
 
+      if !path.include?(candidates)
+        declared.each do |name, entries|
+          # An attribute that renders anyway isn't an include
+          next if entries.any? { |_, entry, _| entry[:attribute] }
+          next if includes.key?(name) || entries.none? { |_, entry, _| entry[:autoinclude] }
+          next if mixed && entries.size != candidates.size
+
+          includes = includes.merge(name => {})
+        end
+      end
+
       includes.each do |k, v|
         name = k.to_s
+        if declared.key?(name) && declared[name].any? { |_, entry, _| entry[:attribute] }
+          # An attribute is included by name, with nothing below it. One
+          # that renders anyway needn't be.
+          raise StandardAPI::UnpermittedParameters.new(v.keys.map { |key| "#{k}[#{key}]" }) if v.is_a?(Hash) && v.any?
+
+          permitted[k] = {} if declared[name].any? { |_, entry, _| !entry[:autoinclude] }
+          next
+        end
+
         permitted[k] = if declared.key?(name) && (!mixed || declared[name].size == candidates.size)
           # A +when+ reads the records including it, so it's checked against
           # them; under a polymorphic association it only stops preloading
@@ -144,13 +172,14 @@ module StandardAPI
             end
           end.uniq
 
+          sub_path = path + [candidates]
           if v.is_a?(Hash) && v.has_key?('params')
             params = sanitize_include_params(k, v['params'], declared[name])
-            sanitized = sanitize_candidate_includes(v.except('params'), sub_candidates, polymorphic: sub_polymorphic)
+            sanitized = sanitize_candidate_includes(v.except('params'), sub_candidates, polymorphic: sub_polymorphic, path: sub_path)
             sanitized['params'] = params if !params.nil?
             sanitized
           else
-            sanitize_candidate_includes(v, sub_candidates, polymorphic: sub_polymorphic)
+            sanitize_candidate_includes(v, sub_candidates, polymorphic: sub_polymorphic, path: sub_path)
           end
         elsif name == 'where' || name == 'order'
           # Filters or orders the included records, so is checked against the

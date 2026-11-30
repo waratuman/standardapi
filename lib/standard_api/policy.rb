@@ -41,11 +41,12 @@ module StandardAPI
       DEFAULTS = {
         name: nil, type: nil, enum: nil, default: nil, primary_key: false,
         null: true, array: false, comment: nil, auto_populated: false,
-        read_only: true, required: false, validations: [].freeze
+        read_only: true, required: false, validations: [].freeze,
+        autoinclude: true
       }.freeze
       OPTIONS = (DEFAULTS.keys - [:name, :type]).freeze
-      ASSOCIATION_OPTIONS = [:policy, :policies, :types].freeze
-      COMPUTED_OPTIONS = [:policy, :policies, :types, :params].freeze
+      ASSOCIATION_OPTIONS = [:policy, :policies, :types, :autoinclude].freeze
+      COMPUTED_OPTIONS = [:policy, :policies, :types, :params, :autoinclude].freeze
       WRITABLE_OPTIONS = [:on, :permit, :policy].freeze
       ASSIGN_OPTIONS = [:on, :with].freeze
       FILTER_OPTIONS = [:on].freeze
@@ -89,6 +90,14 @@ module StandardAPI
         if !options[:policy].is_a?(Proc) && !options[:policy].is_a?(Symbol)
           raise ArgumentError, "association #{name} lists policies:, the Policies its policy: gives per record, so its policy: must be a Proc or a method name"
         end
+      end
+
+      # Raises ArgumentError if the +autoinclude+ of +options+, the options of
+      # +name+, isn't true or false
+      def self.autoinclude_option(name, options)
+        return if !options.key?(:autoinclude) || options[:autoinclude] == true || options[:autoinclude] == false
+
+        raise ArgumentError, "the autoinclude of #{name} must be true or false"
       end
 
       # Raises ArgumentError if the +params+ of +options+, the options of the
@@ -192,9 +201,12 @@ module StandardAPI
       # hide it per record, and +value+ renders it in place of the record's.
       # +orderable+ lets a request order by it, and +filterable+ filter on it:
       # +true+ with any operator, or only the operators it lists. +writable+
-      # lets a create or update set it, see #writable.
+      # lets a create or update set it, see #writable. It renders whether
+      # it's asked for or not; <tt>autoinclude: false</tt> renders it only
+      # when the +include+ param asks for it, ie. <tt>include[notes]</tt>.
       def attribute(name, type = nil, **options)
         name = name.to_s
+        Builder.autoinclude_option(name, options)
         conditions = options.extract!(:if, :unless)
         value = options.delete(:value)
         orderable!(name, options.delete(:orderable)) if options.key?(:orderable)
@@ -234,8 +246,11 @@ module StandardAPI
       # associated records is up to their own model's Policy, or the one
       # <tt>writable: { policy: }</tt> gives. An association that renders with
       # +policy+ has to give one, so writes don't use a Policy by accident.
+      # It renders only when the +include+ param asks for it;
+      # <tt>autoinclude: true</tt> renders it whether it's asked for or not.
       def association(name, **options)
         name = name.to_s
+        Builder.autoinclude_option(name, options)
         if @association_options.dig(name, :computed)
           raise ArgumentError, "#{name} is declared computed, so can't be an association too"
         end
@@ -273,6 +288,8 @@ module StandardAPI
       # Policy, or +policy+, as an association's records do, and +types+ lists
       # the models they can be, to check what's included of them against;
       # plain JSON data renders whole. +if+ and +unless+ hide it per record.
+      # It renders only when the +include+ param asks for it;
+      # <tt>autoinclude: true</tt> renders it whether it's asked for or not.
       #
       # +params+ lets a request pass params to it, nested in its include under
       # +params+, ie. <tt>include[history][params][status]=inactive</tt> calls
@@ -293,6 +310,7 @@ module StandardAPI
             raise ArgumentError, "#{name} is declared an association, so can't be computed too"
           end
           name_options = options.dup
+          Builder.autoinclude_option(name, name_options)
           conditions = name_options.extract!(:if, :unless)
           unknown = name_options.keys - COMPUTED_OPTIONS
           raise ArgumentError, "unknown options for computed #{name}: #{unknown.join(', ')}" if !unknown.empty?
@@ -408,6 +426,12 @@ module StandardAPI
       # The model's attributes these declarations leave out
       def hidden_attributes(model)
         model.attribute_names - @changes.keys
+      end
+
+      # The declared attributes, as name => whether it renders without the
+      # +include+ param asking for it (<tt>autoinclude</tt>)
+      def attribute_autoincludes
+        @changes.to_h { |name, changes| [name, changes[:autoinclude] != false] }
       end
 
       private
@@ -584,6 +608,7 @@ module StandardAPI
           raise ArgumentError, "the value of attribute #{name} must be a Symbol or a Proc"
         end
         Builder.attribute_writable_options(name, options[:writable])
+        Builder.autoinclude_option(name, options)
       end
 
       # Whether an attribute declared with +options+ could differ by
@@ -596,6 +621,7 @@ module StandardAPI
       # +options+, as +association+ or +computed+ (+kind+) takes them, aren't
       # valid
       def validate_included(name, options, kind)
+        Builder.autoinclude_option(name, options)
         policy = options[:policy]
         if policy && !policy.is_a?(Proc) && !policy.is_a?(Symbol) && !(policy.is_a?(Class) && policy < StandardAPI::Policy)
           raise ArgumentError, "the policy of #{kind} #{name} must be a subclass of StandardAPI::Policy, a Symbol or a Proc"
@@ -684,20 +710,35 @@ module StandardAPI
     end
 
     # What a request may include, as name => { policy:, policies:, types:,
-    # params: }: each declared association or computed method, with the
-    # Policy class its +policy+ gives for a model (a nil record), every
-    # Policy its records can render with (that one, nil being their own, and
-    # those +policies+ lists), the models its +types+ name, and whether a
-    # computed method takes +params+. +if+ and +unless+ don't apply, as they
-    # only hide it per record. Raises ArgumentError for an +association+
-    # the model doesn't have, or +computed+ that's one of its associations.
+    # params:, autoinclude:, attribute: }: each declared association or
+    # computed method, with the Policy class its +policy+ gives for a model
+    # (a nil record), every Policy its records can render with (that one,
+    # nil being their own, and those +policies+ lists), the models its
+    # +types+ name, whether a computed method takes +params+, and whether
+    # it renders without being asked for (+autoinclude+); and each declared
+    # attribute, with +attribute+ true and its +autoinclude+. +if+ and
+    # +unless+ don't apply, as they only hide it per record. Raises
+    # ArgumentError for an +association+ the model doesn't have, or
+    # +computed+ that's one of its associations.
     def declared_includes
-      @declared_includes ||= builder_for(nil).association_options.to_h do |name, options|
-        check_included_kind(name, options)
-        types = Array(options[:types]).map { |type| type.is_a?(String) ? type.constantize : type }
-        policy = association_policy(nil, name)
-        [name, { policy: policy, policies: [policy, *options[:policies]].uniq, types: types, params: options.key?(:params) }]
-      end.with_indifferent_access
+      @declared_includes ||= begin
+        builder = builder_for(nil)
+        includes = builder.association_options.to_h do |name, options|
+          check_included_kind(name, options)
+          types = Array(options[:types]).map { |type| type.is_a?(String) ? type.constantize : type }
+          policy = association_policy(nil, name)
+          [name, {
+            policy: policy, policies: [policy, *options[:policies]].uniq, types: types,
+            params: options.key?(:params), autoinclude: !!options[:autoinclude], attribute: false
+          }]
+        end
+        builder.attribute_autoincludes.each do |name, autoinclude|
+          next if includes.key?(name)
+
+          includes[name] = { policy: nil, policies: [nil], types: [], params: false, autoinclude: autoinclude, attribute: true }
+        end
+        includes.with_indifferent_access
+      end
     end
 
     # What the computed method +name+ is called with for +params+, the

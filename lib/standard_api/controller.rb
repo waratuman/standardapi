@@ -513,11 +513,8 @@ module StandardAPI
     end
 
     def includes
-      @includes ||= if params[:include]
-        sanitize_includes(params[:include], model)
-      else
-        {}
-      end
+      # Sanitized whether it's sent or not, for what the Policies autoinclude
+      @includes ||= sanitize_includes(params[:include], model)
 
       # What a create or update wrote through nested attributes renders too,
       # where the Policy declares it

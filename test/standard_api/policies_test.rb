@@ -3,7 +3,7 @@ require 'standard_api/test_helper'
 class PoliciesTest < ActionDispatch::IntegrationTest
 
   KEYS = %i(name type enum default primary_key null array comment
-    auto_populated read_only required validations)
+    auto_populated read_only required validations autoinclude)
 
   def policies(model, controller: PropertiesController.new)
     controller.record_policy(model).attributes
@@ -283,7 +283,7 @@ class PoliciesTest < ActionDispatch::IntegrationTest
     assert_equal({
       name: 'nickname', type: 'string', enum: nil, default: nil,
       primary_key: false, null: nil, array: false, comment: nil,
-      auto_populated: nil, read_only: true, required: false, validations: []
+      auto_populated: nil, read_only: true, required: false, validations: [], autoinclude: true
     }, definitions.last)
   end
 

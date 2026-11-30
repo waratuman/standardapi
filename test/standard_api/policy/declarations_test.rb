@@ -4,7 +4,7 @@ class PolicyDeclarationsTest < ActionDispatch::IntegrationTest
   include PolicyTestHelper
 
   KEYS = %i(name type enum default primary_key null array comment
-    auto_populated read_only required validations)
+    auto_populated read_only required validations autoinclude)
 
   test 'only declared attributes are used, in attribute order' do
     policy = empty_policy_class do
@@ -97,7 +97,7 @@ class PolicyDeclarationsTest < ActionDispatch::IntegrationTest
     assert_equal({
       name: 'thumbnail_url', type: 'string', enum: nil, default: nil,
       primary_key: false, null: true, array: false, comment: 'A thumbnail',
-      auto_populated: false, read_only: true, required: false, validations: []
+      auto_populated: false, read_only: true, required: false, validations: [], autoinclude: true
     }, added)
   end
 

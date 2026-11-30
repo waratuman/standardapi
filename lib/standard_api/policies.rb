@@ -136,7 +136,8 @@ module StandardAPI
         required: validations.any? { |v|
           v[:kind] == :presence || (v[:kind] == :acceptance && v[:options][:allow_nil] != true)
         },
-        validations: validations
+        validations: validations,
+        autoinclude: true
       }
     end
 
