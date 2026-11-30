@@ -504,6 +504,28 @@ record in a Hash, or in an Array with anything but records, isn't rendered with
 its Policy. Return a Hash of what to render instead. A response that includes a
 method isn't cached.
 
+A method can take params from the request, nested in its include under
+`params`, when its Policy says which with `params`:
+
+    association :history, params: [:status, { range: [:gt, :lt] }]  # only these
+    association :snapshots, params: {}                                # any
+    association :readings, params: :readings_params                   # what a method gives
+
+    # include[history][params][status]=inactive => camera.history(status: 'inactive')
+
+An Array lists the params it takes, as `ActionController::Parameters#permit`
+takes them, and they're passed as a Hash with Symbol keys; any other is a 400
+(`StandardAPI::UnpermittedParameters`). `{}` passes the
+`ActionController::Parameters` sent, for the method to permit. A method name or
+Proc runs on the Policy, given those Parameters, and returns what's passed, or
+raises `StandardAPI::UnpermittedParameters` to reject them. The method is
+called without arguments when none are sent, and with them whatever it
+accepts, so one that's sent params takes an argument. What a method returns is
+rendered as above, so `include[photos_by_format][params][format]=png` can
+include `account` of the photos too. Every Policy its records can render with
+has to give it the same params. `params` is only for a method; on an
+association it raises `ArgumentError`.
+
 **It replaces their own Policy, so nothing their own Policy hides is hidden
 unless it declares so too.** To start from what their own Policy renders, and
 hide more, inherit from it:

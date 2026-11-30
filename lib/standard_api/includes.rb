@@ -13,6 +13,7 @@ module StandardAPI
     # { x: [:y] }                   => { x: { y: {} } }
     # { x: { where: { y: false } } }    => { x: { where: { y: false } } }
     # { x: { order: { y: :asc } } }    => { x: { order: { y: :asc } } }
+    # { x: { params: { y: 'z' } } }    => { x: { params: { y: 'z' } } }
     def normalize_includes(includes)
       normalized = ActiveSupport::HashWithIndifferentAccess.new
 
@@ -51,6 +52,9 @@ module StandardAPI
             when String then v
             when Array then v
             end
+          when 'params'
+            # Kept as sent, for the method's Policy to check
+            v.is_a?(ActionController::Parameters) ? v.to_unsafe_h : v
           else
             normalize_includes(v)
           end
@@ -105,11 +109,12 @@ module StandardAPI
     #   # Property#owner are both checked, so it's rejected unless both their
     #   # Policies make name filterable
     def sanitize_candidate_includes(includes, candidates, polymorphic: false)
-      # name => [model, what its Policy declares of it], for each declaring it
+      # name => [model, what its Policy declares of it, the Policy], for each
+      # declaring it
       declared = Hash.new { |hash, key| hash[key] = [] }
       candidates.each do |model, policy|
         instance = policy ? policy_instance(policy, model) : (model_policy(model) if model)
-        instance&.declared_includes&.each { |name, entry| declared[name] << [model, entry] }
+        instance&.declared_includes&.each { |name, entry| declared[name] << [model, entry, instance] }
       end
       checkable = !polymorphic && candidates.all? { |model, _| model }
       # Records of different models, not under a polymorphic association, are
@@ -138,7 +143,15 @@ module StandardAPI
               entry[:types].map { |type| [type, nil] } + entry[:policies].compact.map { |policy| [nil, policy] }
             end
           end.uniq
-          sanitize_candidate_includes(v, sub_candidates, polymorphic: sub_polymorphic)
+
+          if v.is_a?(Hash) && v.has_key?('params')
+            params = sanitize_include_params(k, v['params'], declared[name])
+            sanitized = sanitize_candidate_includes(v.except('params'), sub_candidates, polymorphic: sub_polymorphic)
+            sanitized['params'] = params if !params.nil?
+            sanitized
+          else
+            sanitize_candidate_includes(v, sub_candidates, polymorphic: sub_polymorphic)
+          end
         elsif name == 'where' || name == 'order'
           # Filters or orders the included records, so is checked against the
           # wheres or orders (StandardAPI::Wheres, StandardAPI::Orders)
@@ -162,6 +175,29 @@ module StandardAPI
       end
 
       permitted
+    end
+
+    # What the method +key+ is called with for +params+, those nested in its
+    # include under +params+, ie. include[history][params][status]=inactive,
+    # or nil when none are sent and it's called without arguments.
+    # +declarers+ are the [model, entry, Policy] of each Policy that declares
+    # it (see #sanitize_candidate_includes): every one has to take +params+
+    # (Policy#include_params), and give it the same, as its records are of
+    # any of them.
+    def sanitize_include_params(key, params, declarers)
+      return nil if params.blank?
+      raise StandardAPI::UnpermittedParameters.new(["#{key}[params]"]) if !params.is_a?(Hash)
+
+      given = declarers.map do |_, entry, policy|
+        raise StandardAPI::UnpermittedParameters.new(["#{key}[params]"]) if !entry[:params]
+
+        policy.include_params(key, ActionController::Parameters.new(params))
+      end
+      if given.map { |value| value.respond_to?(:to_unsafe_h) ? value.to_unsafe_h : value }.as_json.uniq.size > 1
+        raise StandardAPI::UnpermittedParameters.new(["#{key}[params]"])
+      end
+
+      given.first
     end
 
     # The index views render an include only for the records whose attributes

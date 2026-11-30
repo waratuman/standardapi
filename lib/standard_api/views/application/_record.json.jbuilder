@@ -61,7 +61,7 @@ policy.includes(includes).each do |name, sub_include, sub_policy|
     end
   else
     if record.respond_to?(name)
-      value = record.send(name)
+      value = included_method_value(record, name, sub_include)
       if value.nil?
         json.set! name, nil
       elsif value.is_a?(::ActiveRecord::Base)

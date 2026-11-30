@@ -44,7 +44,7 @@ module StandardAPI
         read_only: true, required: false, validations: [].freeze
       }.freeze
       OPTIONS = (DEFAULTS.keys - [:name, :type]).freeze
-      ASSOCIATION_OPTIONS = [:policy, :policies, :types].freeze
+      ASSOCIATION_OPTIONS = [:policy, :policies, :types, :params].freeze
       WRITABLE_OPTIONS = [:on, :permit, :policy].freeze
       ASSIGN_OPTIONS = [:on, :with].freeze
       FILTER_OPTIONS = [:on].freeze
@@ -87,6 +87,19 @@ module StandardAPI
         end
         if !options[:policy].is_a?(Proc) && !options[:policy].is_a?(Symbol)
           raise ArgumentError, "association #{name} lists policies:, the Policies its policy: gives per record, so its policy: must be a Proc or a method name"
+        end
+      end
+
+      # Raises ArgumentError if the +params+ of +options+, the association
+      # options of +name+, isn't what +association+ takes: a strong parameters
+      # permit list (an Array), an empty Hash for any params, or a Symbol or
+      # Proc that's given them
+      def self.association_params_option(name, options)
+        return if !options.key?(:params)
+
+        params = options[:params]
+        if !params.is_a?(Array) && params != {} && !params.is_a?(Symbol) && !params.is_a?(Proc)
+          raise ArgumentError, "the params of method #{name} must be an Array of the params it takes, {} for any, or a Symbol or a Proc given them"
         end
       end
 
@@ -220,6 +233,19 @@ module StandardAPI
       # associated records is up to their own model's Policy, or the one
       # <tt>writable: { policy: }</tt> gives. An association that renders with
       # +policy+ has to give one, so writes don't use a Policy by accident.
+      #
+      # +params+ lets a request pass params to a method, nested in its include
+      # under +params+, ie. <tt>include[history][params][status]=inactive</tt>
+      # calls <tt>history(status: 'inactive')</tt>. It's what may be sent (see
+      # Policy#include_params): an Array, as
+      # ActionController::Parameters#permit takes, of the only params it
+      # takes, ie. <tt>[:status, { range: [:gt, :lt] }]</tt>, passed as a Hash
+      # with Symbol keys; <tt>{}</tt> for any, passed as the
+      # ActionController::Parameters sent for the method to permit; or a
+      # Symbol naming a method, or a Proc, run on the Policy and given those
+      # Parameters, that returns what's passed, or raises
+      # StandardAPI::UnpermittedParameters to reject them. A method is called
+      # without arguments when none are sent.
       def association(name, **options)
         name = name.to_s
         conditions = options.extract!(:if, :unless)
@@ -239,6 +265,7 @@ module StandardAPI
         unknown = options.keys - ASSOCIATION_OPTIONS
         raise ArgumentError, "unknown options for association #{name}: #{unknown.join(', ')}" if !unknown.empty?
         Builder.association_policies_option(name, (@association_options[name] || {}).merge(options))
+        Builder.association_params_option(name, options)
 
         (@association_options[name] ||= {}).merge!(options)
         (@association_conditions[name] ||= []).concat(conditions.to_a) if !conditions.empty?
@@ -541,6 +568,7 @@ module StandardAPI
           raise ArgumentError, "the types of association #{name} must be models or their names"
         end
         Builder.association_policies_option(name, options)
+        Builder.association_params_option(name, options)
 
         if options.key?(:filterable) && options[:filterable] != true && options[:filterable] != false
           raise ArgumentError, "association #{name} can only be filterable: true; what can be filtered on it is up to the associated model's Policy"
@@ -556,6 +584,8 @@ module StandardAPI
       def association_varies(options)
         policy = options[:policy]
         varies = options.key?(:if) || options.key?(:unless) || policy.is_a?(Proc) || policy.is_a?(Symbol)
+        # What a +params+ Proc gives the method can read the requester too
+        varies ||= options[:params].is_a?(Proc) || options[:params].is_a?(Symbol)
         # The Policy it gives can vary too, and may not be fully declared yet
         varies ||= -> { policy.varies_by_requester? } if policy.is_a?(Class)
         varies
@@ -608,18 +638,41 @@ module StandardAPI
       builder_for(record).association_options.key?(name) && !failed_association_conditions(record).include?(name)
     end
 
-    # What a request may include, as name => { policy:, policies:, types: }:
-    # each declared association or method, with the Policy class its
-    # +policy+ gives for a model (a nil record), every Policy its records can
-    # render with (that one, nil being their own, and those +policies+
-    # lists), and the models its +types+ name. +if+ and +unless+ don't apply,
-    # as they only hide it per record.
+    # What a request may include, as name => { policy:, policies:, types:,
+    # params: }: each declared association or method, with the Policy class
+    # its +policy+ gives for a model (a nil record), every Policy its records
+    # can render with (that one, nil being their own, and those +policies+
+    # lists), the models its +types+ name, and whether a method takes
+    # +params+. +if+ and +unless+ don't apply, as they only hide it per
+    # record.
     def declared_includes
       @declared_includes ||= builder_for(nil).association_options.to_h do |name, options|
         types = Array(options[:types]).map { |type| type.is_a?(String) ? type.constantize : type }
         policy = association_policy(nil, name)
-        [name, { policy: policy, policies: [policy, *options[:policies]].uniq, types: types }]
+        [name, { policy: policy, policies: [policy, *options[:policies]].uniq, types: types, params: options.key?(:params) }]
       end.with_indifferent_access
+    end
+
+    # What the method +name+ is called with for +params+, the
+    # ActionController::Parameters a request nested in its include under
+    # +params+, as its +params+ declares (see Builder#association): what its
+    # permit list permits, the Parameters as sent, or what its Symbol or Proc
+    # returns. Raises StandardAPI::UnpermittedParameters for params it
+    # doesn't permit, or when it doesn't take +params+, and ArgumentError
+    # when +name+ is an association rather than a method.
+    def include_params(name, params)
+      name = name.to_s
+      options = builder_for(nil).association_options[name]
+      raise StandardAPI::UnpermittedParameters.new(["#{name}[params]"]) if !options&.key?(:params)
+      if model&.reflect_on_association(name)
+        raise ArgumentError, "#{name} of #{model.name} is an association, so can't take params:; only a method rendered as an include can"
+      end
+
+      case permit = options[:params]
+      when Proc, Symbol then resolve(permit, nil, params)
+      when Hash then params
+      else permit_include_params(name, params, permit)
+      end
     end
 
     # What a request may order by, for a model (a nil record): the names of
@@ -877,6 +930,40 @@ module StandardAPI
         @declarations
       ensure
         @declarations = nil
+      end
+    end
+
+    # +params+ as +permit+, a strong parameters permit list, permits them, or
+    # raises StandardAPI::UnpermittedParameters naming each it doesn't, ie.
+    # <tt>history[params][range][eq]</tt>
+    def permit_include_params(name, params, permit)
+      permitted = begin
+        params.permit(*permit)
+      rescue ActionController::UnpermittedParameters => e
+        # Under action_on_unpermitted_parameters = :raise
+        raise StandardAPI::UnpermittedParameters.new(e.params.map { |param| "#{name}[params][#{param}]" })
+      end
+
+      unpermitted = unpermitted_include_params(params.to_unsafe_h, permitted.to_h, "#{name}[params]")
+      raise StandardAPI::UnpermittedParameters.new(unpermitted) if !unpermitted.empty?
+
+      permitted
+    end
+
+    # The paths of what's in +sent+ that +kept+, what was permitted of it,
+    # doesn't have, under +path+
+    def unpermitted_include_params(sent, kept, path)
+      sent.flat_map do |key, value|
+        sub_path = "#{path}[#{key}]"
+        if !kept.key?(key)
+          [sub_path]
+        elsif value.is_a?(Hash) && kept[key].is_a?(Hash)
+          unpermitted_include_params(value, kept[key], sub_path)
+        elsif value != kept[key]
+          [sub_path]
+        else
+          []
+        end
       end
     end
 

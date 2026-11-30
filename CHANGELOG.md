@@ -407,6 +407,15 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
   one it adds is read from the record. Each definition has one `type`, the
   attribute's ActiveModel type, and a `comment`, which the JSON Schemas
   render as `description`.
+- A method rendered as an include can take params from the request, nested
+  in its include under `params`, ie. `include[history][params][status]=inactive`
+  calls `history(status: 'inactive')`. `association :history, params:` says
+  which: an Array as `ActionController::Parameters#permit` takes it, passed as
+  a Hash with Symbol keys, and any other param is a 400; `{}` for any, passed
+  as the `ActionController::Parameters` sent; or a method name or Proc run on
+  the Policy, given those Parameters, that returns what's passed or raises
+  `StandardAPI::UnpermittedParameters`. Without params sent, the method is
+  called without arguments. `params` is a reserved include key, like `where`.
 - Each resource serves three JSON Schemas (2020-12), built from its Policy,
   each drawn only with the actions it describes:
   - `schema/read.json`: a record as `#show` and `#index` render it, with the

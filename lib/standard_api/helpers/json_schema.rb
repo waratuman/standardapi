@@ -836,13 +836,25 @@ module StandardAPI
           # The +when+ of an include is checked against the model it's on, and
           # the include's schema is shared by every model including it. An
           # include with nothing to include of its own, ie. a method or a
-          # polymorphic association permitted by name, still takes a +when+.
-          if model
-            condition = { 'when' => json_schema_when_ref(model, defs) }
-            sub = if sub
-              { 'allOf' => [sub, { 'properties' => condition }] }
+          # polymorphic association permitted by name, still takes a +when+,
+          # and a method that takes params takes them under +params+
+          # (Policy#include_params).
+          own = {}
+          own['when'] = json_schema_when_ref(model, defs) if model
+          own['params'] = { 'type' => 'object', 'description' => 'Passed to the method as its argument.' } if entry[:params]
+          if own.any?
+            if !sub
+              sub = { 'type' => 'object', 'properties' => own, 'additionalProperties' => false }
+            elsif !own.key?('params')
+              sub = { 'allOf' => [sub, { 'properties' => own }] }
             else
-              { 'type' => 'object', 'properties' => condition, 'additionalProperties' => false }
+              # What the records a method returns can include is shared with
+              # other includes of them, which don't take +params+, so it's
+              # described as either what they include or its +params+
+              sub = { 'anyOf' => [
+                { 'allOf' => [sub, { 'properties' => own.except('params') }] },
+                { 'type' => 'object', 'properties' => own, 'additionalProperties' => false }
+              ] }
             end
           end
 

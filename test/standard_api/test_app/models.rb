@@ -129,6 +129,21 @@ class Camera < ActiveRecord::Base
     { 'sensor' => 'CMOS', 'serial' => 'SN-123' }
   end
 
+  # Includes that take the params a request nests in them, and say what
+  # they were called with
+  def history(filter = :none)
+    {
+      'filter' => filter.respond_to?(:to_unsafe_h) ? filter.to_unsafe_h : filter,
+      'class' => filter.class.name,
+      'keys' => filter.respond_to?(:keys) ? filter.keys.map { |key| key.class.name }.uniq : []
+    }
+  end
+
+  # Records an include can return, given params
+  def photos_by_format(filter = {})
+    Photo.where(format: filter[:format])
+  end
+
   # Includes that resolve to a record, and to records, without an association
   def owner
     photo&.account
