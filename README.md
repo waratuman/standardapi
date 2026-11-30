@@ -298,7 +298,7 @@ What a create or update may set is what the Policy declares `writable`.
 Anything else in the params is dropped, as strong parameters drop it:
 
     class PhotoPolicy < StandardAPI::Policy
-      attributes :caption, :metadata, writable: true    # metadata, a jsonb column, takes any JSON value
+      attributes :caption, :metadata, writable: true    # metadata, a jsonb column, takes an object or null
       attribute :account_id, writable: { on: :create }  # can't be changed after
       attribute :tags, writable: [:name, { filter: {} }] # an array of objects
       writable :file                                    # without rendering it
@@ -307,11 +307,13 @@ Anything else in the params is dropped, as strong parameters drop it:
 `writable: true` permits what the column's type takes: a single value, what
 strong parameters permit as a scalar (a String, Numeric, `true`, `false`,
 `null`, a Date or Time, or an uploaded file); an array of those, or `null`, for
-an array column; or any JSON value for a `json` or `jsonb` one (an object, an
-array, a scalar or `null`, nested to any depth, as `schema/write.json`
-describes it). A value of another shape, ie. an object sent to a string
-column, is dropped. A strong parameters permit, as an Array, takes its place,
-and is applied with strong parameters. `on: :create` or `on: :update` permits
+an array column; or an object or `null` for a `json` or `jsonb` one, holding
+any JSON value nested to any depth, as `schema/write.json` describes it. A
+value of another shape, ie. an object sent to a string column or an array sent
+to a json column, is dropped. A strong parameters permit, as an Array, takes
+its place, and is applied with strong parameters, ie.
+`writable: { permit: [] }` for a json column that holds an array. As strong
+parameters do, a permit drops `null`. `on: :create` or `on: :update` permits
 it only on one; a model, ie. for the schema, is a create.
 
 What's dropped is reported as strong parameters report an unpermitted

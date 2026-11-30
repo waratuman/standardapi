@@ -71,12 +71,13 @@ class PolicyWritableParamsTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test 'a json column takes any JSON value, and drops what is not one' do
-    value = { 'a' => [1, nil, { 'b' => ['c', true] }], 'd' => {} }
+  test 'a json column takes an object holding any JSON value, or null, and drops anything else' do
+    value = { 'a' => [1, nil, { 'b' => ['c', true] }], 'd' => {}, 'e' => [[1]] }
     assert_equal({ 'metadata' => value }, filtered(proc { attribute :metadata, writable: true }, metadata: value))
     assert_equal({ 'metadata' => nil }, filtered(proc { attribute :metadata, writable: true }, metadata: nil))
-    assert_equal({}, filtered(proc { attribute :metadata, writable: true }, metadata: Object.new))
-    assert_equal({}, filtered(proc { attribute :metadata, writable: true }, metadata: [Object.new]))
+    [[1, 2], [{ 'a' => 1 }], [], 'x', 1, true, Object.new, { 'a' => Object.new }].each do |dropped|
+      assert_equal({}, filtered(proc { attribute :metadata, writable: true }, metadata: dropped), dropped.inspect)
+    end
   end
 
   test 'a permit applies its strong parameters shape' do
@@ -94,9 +95,9 @@ class PolicyWritableParamsTest < ActionDispatch::IntegrationTest
       attribute :make, writable: { on: :update }
       attribute :metadata, writable: { on: :create }
     end
-    params = { make: 'Leica', metadata: [1] }
+    params = { make: 'Leica', metadata: { 'a' => 1 } }
 
-    assert_equal({ 'metadata' => [1] }, filtered(declarations, params))
+    assert_equal({ 'metadata' => { 'a' => 1 } }, filtered(declarations, params))
     assert_equal({ 'make' => 'Leica' }, filtered(declarations, params, create(:camera)))
   end
 

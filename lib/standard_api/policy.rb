@@ -278,10 +278,10 @@ module StandardAPI
       # Let a create or update set +names+ without declaring them, so they
       # aren't rendered, ie. a password or an attr_accessor. What each takes
       # is what its column's type does: a scalar, an array for an array
-      # column, or any JSON value for a json one: an object, an array, a
-      # scalar or null, nested to any depth. +permit+ gives it as strong
-      # parameters do instead, ie. <tt>[:name, { filter: {} }]</tt> for an
-      # array of objects. +on+ is +:create+ or +:update+ to permit it only on
+      # column, or an object or null for a json one, holding any JSON value
+      # nested to any depth. +permit+ gives it as strong parameters do
+      # instead, ie. <tt>[]</tt> for an array or
+      # <tt>[:name, { filter: {} }]</tt> for an array of objects. +on+ is +:create+ or +:update+ to permit it only on
       # one; a model, ie. for the schema, is a create. An association is
       # written through nested attributes, as with
       # <tt>association name, writable: true</tt>, so takes +policy+ in place
@@ -657,8 +657,8 @@ module StandardAPI
     #                      nil, or another of strong parameters' permitted
     #                      scalars, ie. an uploaded file
     #   { kind: :array }   an array of those, or nil, for an array column
-    #   { kind: :json }    any JSON value, nested to any depth, for a json or
-    #                      jsonb column
+    #   { kind: :json }    an object or nil, holding any JSON value nested to
+    #                      any depth, for a json or jsonb column
     #   { kind: :permit, permit: }  what its strong parameters permit, ie.
     #                      <tt>[:name, { filter: {} }]</tt>, gives
     #

@@ -361,13 +361,13 @@ module StandardAPI
     # String, Symbol, Numeric, true, false, nil, Date, Time, or an uploaded
     # file or IO; so a Hash or an Array sent to a scalar column is dropped, as
     # strong parameters drop it. An array column takes an Array of scalars,
-    # or nil. A json column takes any JSON value: a scalar, or a Hash or an
-    # Array of them nested to any depth.
+    # or nil. A json column takes an object or nil, its values any JSON value:
+    # a scalar, or a Hash or an Array of them nested to any depth.
     def writable_param?(kind, value)
       case kind
       when :scalar then permitted_scalar_param?(value)
       when :array then value.nil? || (value.is_a?(Array) && value.all? { |v| permitted_scalar_param?(v) })
-      when :json then json_param?(value)
+      when :json then value.nil? || ((value.is_a?(Hash) || value.is_a?(ActionController::Parameters)) && json_param?(value))
       else false
       end
     end
