@@ -23,17 +23,32 @@ class PolicyAutoincludeTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test 'an attribute has nothing below it to include' do
+  test "what's nested under an attribute is left out, and it's still included" do
     with_camera_policy(proc { attribute :make, autoinclude: false }) do
-      get camera_path(create(:camera), format: 'json'), params: { include: { make: { photos: true } } }, as: :json
+      json = show(camera_path(create(:camera, make: 'Leica'), format: 'json'), { make: { foo: true, where: { x: 1 } } })
+      assert_equal 'Leica', json['make']
+    end
+  end
+
+  test 'an attribute that renders anyway can be named in the include param, and one not declared cannot' do
+    with_camera_policy(proc {}) do
+      camera = create(:camera, make: 'Leica')
+      assert_equal 'Leica', show(camera_path(camera, format: 'json'), [:make])['make']
+      assert_equal 'Leica', show(camera_path(camera, format: 'json'), { make: { foo: true } })['make']
+
+      # So making one autoinclude: true doesn't reject clients that ask for it
+      get camera_path(camera, format: 'json'), params: { include: [:serial_last4] }, as: :json
       assert_response :bad_request
     end
   end
 
-  test 'an attribute rendered whether asked for or not can still be named in the include param' do
-    with_camera_policy(proc {}) do
-      get camera_path(create(:camera), format: 'json'), params: { include: [:make] }, as: :json
-      assert_response :bad_request
+  test "an attribute that renders anyway isn't kept in the sanitized includes" do
+    controller = CamerasController.new
+    controller.stubs(:params).returns(ActionController::Parameters.new)
+    controller.stubs(:request).returns(ActionDispatch::TestRequest.create)
+
+    with_camera_policy(proc { attribute :hidden, autoinclude: false }) do
+      assert_equal({ 'hidden' => {} }, controller.send(:sanitize_includes, { make: true, hidden: true }, Camera).to_h)
     end
   end
 
@@ -100,7 +115,7 @@ class PolicyAutoincludeTest < ActionDispatch::IntegrationTest
 
       query = show(query_schema_cameras_path(format: 'json'))
       include = query['$defs'].values.find { |definition| definition.dig('properties', 'make') }
-      assert_equal({ 'enum' => [true, 'true'] }, include['properties']['make'])
+      assert_equal({ 'anyOf' => [{ 'enum' => [true, 'true'] }, { 'type' => 'object' }] }, include['properties']['make'])
     end
   end
 

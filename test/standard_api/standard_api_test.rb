@@ -111,7 +111,9 @@ class PropertiesControllerTest < ActionDispatch::IntegrationTest
 
   test "Policy#declared_includes is what the Policy declares can be included" do
     includes = AccountPolicy.new(AccountsController.new, Account).declared_includes
-    assert_equal %w[photos property subject], includes.keys.sort
+    assert_equal %w[photos property subject], includes.reject { |_, entry| entry[:attribute] }.keys.sort
+    # Its attributes can be named too, and render anyway
+    assert_equal [true, true], includes['email'].values_at(:attribute, :autoinclude)
     assert_equal [Property], includes['subject'][:types]
     assert_nil includes['photos'][:policy]
   end

@@ -113,9 +113,9 @@ module StandardAPI
     # included without being asked for, at every level, so it's preloaded
     # and cached as what's asked for is. +path+ is the candidates of the
     # levels above: below records of candidates already on it, nothing more
-    # is autoincluded, so Policies autoincluding each other end. An
-    # attribute declared <tt>autoinclude: false</tt> is included by name,
-    # with nothing below it.
+    # is autoincluded, so Policies autoincluding each other end. A declared
+    # attribute can be included by name, which renders one declared
+    # <tt>autoinclude: false</tt>; what's nested under it is left out.
     def sanitize_candidate_includes(includes, candidates, polymorphic: false, path: [])
       # name => [model, what its Policy declares of it, the Policy], for each
       # declaring it
@@ -132,6 +132,8 @@ module StandardAPI
 
       if !path.include?(candidates)
         declared.each do |name, entries|
+          # An attribute that renders anyway isn't an include
+          next if entries.any? { |_, entry, _| entry[:attribute] }
           next if includes.key?(name) || entries.none? { |_, entry, _| entry[:autoinclude] }
           next if mixed && entries.size != candidates.size
 
@@ -141,12 +143,14 @@ module StandardAPI
 
       includes.each do |k, v|
         name = k.to_s
-        permitted[k] = if declared.key?(name) && (!mixed || declared[name].size == candidates.size) && declared[name].any? { |_, entry, _| entry[:attribute] }
-          # An attribute has nothing below it to include
-          raise StandardAPI::UnpermittedParameters.new(v.keys.map { |key| "#{k}[#{key}]" }) if v.is_a?(Hash) && v.any?
+        if declared.key?(name) && declared[name].any? { |_, entry, _| entry[:attribute] }
+          # An attribute is included by name, with nothing below it, so
+          # what's nested is left out. One that renders anyway needn't be.
+          permitted[k] = {} if declared[name].any? { |_, entry, _| !entry[:autoinclude] }
+          next
+        end
 
-          {}
-        elsif declared.key?(name) && (!mixed || declared[name].size == candidates.size)
+        permitted[k] = if declared.key?(name) && (!mixed || declared[name].size == candidates.size)
           # A +when+ reads the records including it, so it's checked against
           # them; under a polymorphic association it only stops preloading
           if checkable && v.is_a?(Hash) && v.has_key?('when')

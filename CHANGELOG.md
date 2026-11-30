@@ -425,8 +425,10 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
   method, which `autoinclude: true` renders whatever the param. What's
   autoincluded renders at every level, preloaded and cached as what's asked
   for is, and stops below records of a model and Policy already on the
-  path. Each attribute definition has an `autoinclude` key, and the read and
-  query schemas describe what renders and what can be asked for.
+  path. Any declared attribute can be named in the `include` param, a no-op
+  for one that renders anyway, and what's nested under it is left out. Each
+  attribute definition has an `autoinclude` key, and the read and query
+  schemas describe what renders and what can be asked for.
 - A computed method can take params from the request, nested
   in its include under `params`, ie. `include[history][params][status]=inactive`
   calls `history(status: 'inactive')`. `computed :history, params:` says

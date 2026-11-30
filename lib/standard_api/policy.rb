@@ -428,10 +428,10 @@ module StandardAPI
         model.attribute_names - @changes.keys
       end
 
-      # The names of the attributes declared <tt>autoinclude: false</tt>,
-      # rendered only when the +include+ param asks for them
-      def requested_attributes
-        @changes.filter_map { |name, changes| name if changes[:autoinclude] == false }
+      # The declared attributes, as name => whether it renders without the
+      # +include+ param asking for it (<tt>autoinclude</tt>)
+      def attribute_autoincludes
+        @changes.to_h { |name, changes| [name, changes[:autoinclude] != false] }
       end
 
       private
@@ -715,8 +715,8 @@ module StandardAPI
     # (a nil record), every Policy its records can render with (that one,
     # nil being their own, and those +policies+ lists), the models its
     # +types+ name, whether a computed method takes +params+, and whether
-    # it renders without being asked for (+autoinclude+); and each attribute
-    # declared <tt>autoinclude: false</tt>, with +attribute+ true. +if+ and
+    # it renders without being asked for (+autoinclude+); and each declared
+    # attribute, with +attribute+ true and its +autoinclude+. +if+ and
     # +unless+ don't apply, as they only hide it per record. Raises
     # ArgumentError for an +association+ the model doesn't have, or
     # +computed+ that's one of its associations.
@@ -732,8 +732,10 @@ module StandardAPI
             params: options.key?(:params), autoinclude: !!options[:autoinclude], attribute: false
           }]
         end
-        builder.requested_attributes.each do |name|
-          includes[name] = { policy: nil, policies: [nil], types: [], params: false, autoinclude: false, attribute: true }
+        builder.attribute_autoincludes.each do |name, autoinclude|
+          next if includes.key?(name)
+
+          includes[name] = { policy: nil, policies: [nil], types: [], params: false, autoinclude: autoinclude, attribute: true }
         end
         includes.with_indifferent_access
       end
