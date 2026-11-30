@@ -121,7 +121,7 @@ class PropertiesControllerTest < ActionDispatch::IntegrationTest
     assert_raises(StandardAPI::UnpermittedParameters) { sanitize.call }
 
     # file is a method of Document
-    policies = ApplicationController.standard_api_policies.merge('document' => Class.new(DocumentPolicy) { association :file })
+    policies = ApplicationController.standard_api_policies.merge('document' => Class.new(DocumentPolicy) { computed :file })
     ApplicationController.stubs(:standard_api_policies).returns(policies)
     assert_equal({ 'file' => {} }, sanitize.call)
   ensure

@@ -57,7 +57,7 @@ module StandardAPI
         end
       end
 
-      # Whether an include of +name+, an association or a method, renders:
+      # Whether an include of +name+, an association or a computed method, renders:
       # the Policy declares it and shows it for the record. Without a Policy,
       # nothing does.
       def include?(name)

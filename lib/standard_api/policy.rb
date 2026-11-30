@@ -44,7 +44,8 @@ module StandardAPI
         read_only: true, required: false, validations: [].freeze
       }.freeze
       OPTIONS = (DEFAULTS.keys - [:name, :type]).freeze
-      ASSOCIATION_OPTIONS = [:policy, :policies, :types, :params].freeze
+      ASSOCIATION_OPTIONS = [:policy, :policies, :types].freeze
+      COMPUTED_OPTIONS = [:policy, :policies, :types, :params].freeze
       WRITABLE_OPTIONS = [:on, :permit, :policy].freeze
       ASSIGN_OPTIONS = [:on, :with].freeze
       FILTER_OPTIONS = [:on].freeze
@@ -90,8 +91,8 @@ module StandardAPI
         end
       end
 
-      # Raises ArgumentError if the +params+ of +options+, the association
-      # options of +name+, isn't what +association+ takes: a strong parameters
+      # Raises ArgumentError if the +params+ of +options+, the options of the
+      # computed +name+, isn't what +computed+ takes: a strong parameters
       # permit list (an Array), an empty Hash for any params, or a Symbol or
       # Proc that's given them
       def self.association_params_option(name, options)
@@ -219,12 +220,12 @@ module StandardAPI
         self
       end
 
-      # Declare the association +name+, or a method rendered as an include,
-      # so a request may include it and it renders. +if+ and +unless+ hide it
-      # per record. The included records render with +policy+ in place of
+      # Declare the association +name+, so a request may include it and it
+      # renders; a method is declared with #computed. +if+ and +unless+ hide
+      # it per record. The included records render with +policy+ in place of
       # their own model's Policy, if it's given. Under a polymorphic
-      # association or a method there's no single model to check what's
-      # included of it against, so +types+ lists the models it can be, ie.
+      # association there's no single model to check what's included of it
+      # against, so +types+ lists the models it can be, ie.
       # `types: [Property, 'Account']`, and what one of their Policies declares
       # can be included of it. +orderable+ lets a request order by what the
       # associated model's own Policy makes orderable, and +filterable+ filter
@@ -233,21 +234,11 @@ module StandardAPI
       # associated records is up to their own model's Policy, or the one
       # <tt>writable: { policy: }</tt> gives. An association that renders with
       # +policy+ has to give one, so writes don't use a Policy by accident.
-      #
-      # +params+ lets a request pass params to a method, nested in its include
-      # under +params+, ie. <tt>include[history][params][status]=inactive</tt>
-      # calls <tt>history(status: 'inactive')</tt>. It's what may be sent (see
-      # Policy#include_params): an Array, as
-      # ActionController::Parameters#permit takes, of the only params it
-      # takes, ie. <tt>[:status, { range: [:gt, :lt] }]</tt>, passed as a Hash
-      # with Symbol keys; <tt>{}</tt> for any, passed as the
-      # ActionController::Parameters sent for the method to permit; or a
-      # Symbol naming a method, or a Proc, run on the Policy and given those
-      # Parameters, that returns what's passed, or raises
-      # StandardAPI::UnpermittedParameters to reject them. A method is called
-      # without arguments when none are sent.
       def association(name, **options)
         name = name.to_s
+        if @association_options.dig(name, :computed)
+          raise ArgumentError, "#{name} is declared computed, so can't be an association too"
+        end
         conditions = options.extract!(:if, :unless)
         orderable!(name, options.delete(:orderable)) if options.key?(:orderable)
         if options.key?(:filterable)
@@ -265,7 +256,6 @@ module StandardAPI
         unknown = options.keys - ASSOCIATION_OPTIONS
         raise ArgumentError, "unknown options for association #{name}: #{unknown.join(', ')}" if !unknown.empty?
         Builder.association_policies_option(name, (@association_options[name] || {}).merge(options))
-        Builder.association_params_option(name, options)
 
         (@association_options[name] ||= {}).merge!(options)
         (@association_conditions[name] ||= []).concat(conditions.to_a) if !conditions.empty?
@@ -274,6 +264,44 @@ module StandardAPI
 
       def associations(*names, **options)
         names.each { |name| association(name, **options) }
+        self
+      end
+
+      # Declare the methods +names+ of the model, so a request may include
+      # them and what they return renders, ie. a value computed on request.
+      # A record, or a relation or an Array of records, renders with its
+      # Policy, or +policy+, as an association's records do, and +types+ lists
+      # the models they can be, to check what's included of them against;
+      # plain JSON data renders whole. +if+ and +unless+ hide it per record.
+      #
+      # +params+ lets a request pass params to it, nested in its include under
+      # +params+, ie. <tt>include[history][params][status]=inactive</tt> calls
+      # <tt>history(status: 'inactive')</tt>. It's what may be sent (see
+      # Policy#include_params): an Array, as
+      # ActionController::Parameters#permit takes, of the only params it
+      # takes, ie. <tt>[:status, { range: [:gt, :lt] }]</tt>, passed as a Hash
+      # with Symbol keys; <tt>{}</tt> for any, passed as the
+      # ActionController::Parameters sent for the method to permit; or a
+      # Symbol naming a method, or a Proc, run on the Policy and given those
+      # Parameters, that returns what's passed, or raises
+      # StandardAPI::UnpermittedParameters to reject them. It's called without
+      # arguments when none are sent.
+      def computed(*names, **options)
+        names.each do |name|
+          name = name.to_s
+          if @association_options.key?(name) && !@association_options[name][:computed]
+            raise ArgumentError, "#{name} is declared an association, so can't be computed too"
+          end
+          name_options = options.dup
+          conditions = name_options.extract!(:if, :unless)
+          unknown = name_options.keys - COMPUTED_OPTIONS
+          raise ArgumentError, "unknown options for computed #{name}: #{unknown.join(', ')}" if !unknown.empty?
+          Builder.association_policies_option(name, (@association_options[name] || {}).merge(name_options))
+          Builder.association_params_option(name, name_options)
+
+          (@association_options[name] ||= { computed: true }).merge!(name_options)
+          (@association_conditions[name] ||= []).concat(conditions.to_a) if !conditions.empty?
+        end
         self
       end
 
@@ -462,6 +490,13 @@ module StandardAPI
         add_step(varies: association_varies(options)) { associations(*names, **options) }
       end
 
+      # See Builder#computed. +policy+ is given as an association's is.
+      def computed(*names, **options)
+        names.each { |name| validate_included(name, options, 'computed') }
+        names.each { |name| Builder.association_params_option(name, options) }
+        add_step(varies: association_varies(options)) { computed(*names, **options) }
+      end
+
       # See Builder#filterable. It doesn't change what renders, so it can't
       # make the Policy vary by requester.
       def filterable(*names, **options)
@@ -511,7 +546,7 @@ module StandardAPI
       # reads +record+ (nil for a model), and records with the same result share
       # them: the block runs on the Policy instance once a request per key, is
       # given the key, and declares with +attribute+, +attributes+,
-      # +association+, +associations+, +filterable+, +required_orders+,
+      # +association+, +associations+, +computed+, +filterable+, +required_orders+,
       # +writable+, +assign+, +filter+ and +remove+.
       # +record+ raises in the block, as the result is shared between records.
       def attributes_for(key, &block)
@@ -557,18 +592,28 @@ module StandardAPI
         options.key?(:if) || options.key?(:unless) || !options[:value].nil?
       end
 
-      # Raises ArgumentError if +options+ aren't ones +association+ takes
-      def validate_association(name, options)
+      # Raises ArgumentError if the +policy+, +types+ or +policies+ of
+      # +options+, as +association+ or +computed+ (+kind+) takes them, aren't
+      # valid
+      def validate_included(name, options, kind)
         policy = options[:policy]
         if policy && !policy.is_a?(Proc) && !policy.is_a?(Symbol) && !(policy.is_a?(Class) && policy < StandardAPI::Policy)
-          raise ArgumentError, "the policy of association #{name} must be a subclass of StandardAPI::Policy, a Symbol or a Proc"
+          raise ArgumentError, "the policy of #{kind} #{name} must be a subclass of StandardAPI::Policy, a Symbol or a Proc"
         end
 
         if !Array(options[:types]).all? { |type| type.is_a?(String) || type.is_a?(Class) }
-          raise ArgumentError, "the types of association #{name} must be models or their names"
+          raise ArgumentError, "the types of #{kind} #{name} must be models or their names"
         end
         Builder.association_policies_option(name, options)
-        Builder.association_params_option(name, options)
+      end
+
+      # Raises ArgumentError if +options+ aren't ones +association+ takes
+      def validate_association(name, options)
+        policy = options[:policy]
+        validate_included(name, options, 'association')
+        if options.key?(:params)
+          raise ArgumentError, "association #{name} can't take params:; declare a method that does with computed"
+        end
 
         if options.key?(:filterable) && options[:filterable] != true && options[:filterable] != false
           raise ArgumentError, "association #{name} can only be filterable: true; what can be filtered on it is up to the associated model's Policy"
@@ -639,34 +684,32 @@ module StandardAPI
     end
 
     # What a request may include, as name => { policy:, policies:, types:,
-    # params: }: each declared association or method, with the Policy class
-    # its +policy+ gives for a model (a nil record), every Policy its records
-    # can render with (that one, nil being their own, and those +policies+
-    # lists), the models its +types+ name, and whether a method takes
-    # +params+. +if+ and +unless+ don't apply, as they only hide it per
-    # record.
+    # params: }: each declared association or computed method, with the
+    # Policy class its +policy+ gives for a model (a nil record), every
+    # Policy its records can render with (that one, nil being their own, and
+    # those +policies+ lists), the models its +types+ name, and whether a
+    # computed method takes +params+. +if+ and +unless+ don't apply, as they
+    # only hide it per record. Raises ArgumentError for an +association+
+    # the model doesn't have, or +computed+ that's one of its associations.
     def declared_includes
       @declared_includes ||= builder_for(nil).association_options.to_h do |name, options|
+        check_included_kind(name, options)
         types = Array(options[:types]).map { |type| type.is_a?(String) ? type.constantize : type }
         policy = association_policy(nil, name)
         [name, { policy: policy, policies: [policy, *options[:policies]].uniq, types: types, params: options.key?(:params) }]
       end.with_indifferent_access
     end
 
-    # What the method +name+ is called with for +params+, the
+    # What the computed method +name+ is called with for +params+, the
     # ActionController::Parameters a request nested in its include under
-    # +params+, as its +params+ declares (see Builder#association): what its
+    # +params+, as its +params+ declares (see Builder#computed): what its
     # permit list permits, the Parameters as sent, or what its Symbol or Proc
     # returns. Raises StandardAPI::UnpermittedParameters for params it
-    # doesn't permit, or when it doesn't take +params+, and ArgumentError
-    # when +name+ is an association rather than a method.
+    # doesn't permit, or when it doesn't take +params+.
     def include_params(name, params)
       name = name.to_s
       options = builder_for(nil).association_options[name]
       raise StandardAPI::UnpermittedParameters.new(["#{name}[params]"]) if !options&.key?(:params)
-      if model&.reflect_on_association(name)
-        raise ArgumentError, "#{name} of #{model.name} is an association, so can't take params:; only a method rendered as an include can"
-      end
 
       case permit = options[:params]
       when Proc, Symbol then resolve(permit, nil, params)
@@ -846,6 +889,10 @@ module StandardAPI
       declarations.associations(*names, **options)
     end
 
+    def computed(*names, **options)
+      declarations.computed(*names, **options)
+    end
+
     def filterable(*names, **options)
       declarations.filterable(*names, **options)
     end
@@ -930,6 +977,21 @@ module StandardAPI
         @declarations
       ensure
         @declarations = nil
+      end
+    end
+
+    # Raises ArgumentError if +name+, declared with +options+, is declared
+    # +association+ but isn't one of the model's associations, or +computed+
+    # but is one. Without a model, ie. a Policy +policy+ gives the records of
+    # a polymorphic association, there's nothing to check it against.
+    def check_included_kind(name, options)
+      return if !model.respond_to?(:reflect_on_association)
+
+      association = model.reflect_on_association(name)
+      if options[:computed] && association
+        raise ArgumentError, "#{name} of #{model.name} is an association, so is declared with association, not computed"
+      elsif !options[:computed] && !association
+        raise ArgumentError, "#{name} of #{model.name} isn't an association; declare a method with computed"
       end
     end
 

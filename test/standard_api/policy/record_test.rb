@@ -49,7 +49,7 @@ class PolicyRecordTest < ActiveSupport::TestCase
 
   test 'includes gives the includes it renders, with what to include of them and their Policy' do
     through = Class.new(StandardAPI::Policy) { attributes :id }
-    with_account_policy(Class.new(AccountPolicy) { remove :property; association :photos, policy: through; association :specs }) do
+    with_account_policy(Class.new(AccountPolicy) { remove :property; association :photos, policy: through; computed :specs }) do
       includes = { 'photos' => { 'camera' => {} }, 'property' => {}, 'specs' => {}, 'limit' => 1 }
       assert_equal [['photos', { 'camera' => {} }, through], ['specs', {}, nil]],
         controller.record_policy(create(:account)).includes(includes)

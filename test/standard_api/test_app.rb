@@ -82,7 +82,8 @@ require 'standard_api/test_app/models'
     attributes :id, :name, :aliases, :description, :constructed, :size, :created_at, :active,
       :numericality, :build_type, :phone_number, :agree_to_terms, orderable: true
     attribute :id, filterable: true
-    associations :photos, :landlord, :english_name, :document, :accounts
+    associations :photos, :landlord, :document, :accounts
+    computed :english_name
     associations :landlord, :accounts, filterable: true
     associations :photos, :accounts, writable: true
     attributes :name, :aliases, :description, :constructed, :size, :active, :numericality, writable: true

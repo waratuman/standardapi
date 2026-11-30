@@ -127,7 +127,7 @@ class CamerasController < ApplicationController
     attributes :id, :photo_id, :hidden, :retired, :photo_cached_at, :metadata
     attribute :make, comment: 'The manufacturer', unless: -> { record&.hidden? }
     association :photo, unless: -> { record&.retired? }, policy: :photo_policy, policies: [HiddenPhotoPolicy]
-    association :specs
+    computed :specs
 
     attributes :id, :make, filterable: true
     attribute :photo_id, filterable: [:eq, :in]

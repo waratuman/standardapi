@@ -137,13 +137,13 @@ class ControllerIncludesTest < ActionDispatch::IntegrationTest
   test "a method include that returns a record renders it with its model's Policy" do
     camera, account = camera_with_owner
 
-    with_method_includes(-> { association :owner, types: ['Account'] }) do
+    with_method_includes(-> { computed :owner, types: ['Account'] }) do
       json = show_camera(camera, [:owner])
       assert_equal account.id, json['owner']['id']
       assert_equal 'owner@example.com', json['owner']['email']
     end
 
-    with_method_includes(-> { association :owner, types: ['Account'] }, Class.new(AccountPolicy) { remove :email }) do
+    with_method_includes(-> { computed :owner, types: ['Account'] }, Class.new(AccountPolicy) { remove :email }) do
       json = show_camera(camera, [:owner])
       assert_equal account.id, json['owner']['id']
       assert_not json['owner'].key?('email'), "Expected 'email' hidden by the account's Policy"
@@ -151,7 +151,7 @@ class ControllerIncludesTest < ActionDispatch::IntegrationTest
 
     hidden = Class.new(AccountPolicy) { attribute :email, unless: -> { record&.name == 'Hidden' } }
     account.update!(name: 'Hidden')
-    with_method_includes(-> { association :owner, types: ['Account'] }, hidden) do
+    with_method_includes(-> { computed :owner, types: ['Account'] }, hidden) do
       assert_not show_camera(camera, [:owner])['owner'].key?('email'), "Expected 'email' hidden by its condition"
     end
   end
@@ -159,7 +159,7 @@ class ControllerIncludesTest < ActionDispatch::IntegrationTest
   test "a method include that returns a record renders it with the association's policy" do
     camera, account = camera_with_owner
 
-    with_method_includes(-> { association :owner, policy: CamerasController::AccountWithoutEmailPolicy }) do
+    with_method_includes(-> { computed :owner, policy: CamerasController::AccountWithoutEmailPolicy }) do
       json = show_camera(camera, [:owner])
       assert_equal account.id, json['owner']['id']
       assert_not json['owner'].key?('email'), "Expected 'email' hidden by the association's policy"
@@ -169,7 +169,7 @@ class ControllerIncludesTest < ActionDispatch::IntegrationTest
   test "a method include that returns a record renders what's included of it" do
     camera, _account = camera_with_owner
 
-    with_method_includes(-> { association :owner, types: ['Account'] }, Class.new(AccountPolicy) { remove :email }) do
+    with_method_includes(-> { computed :owner, types: ['Account'] }, Class.new(AccountPolicy) { remove :email }) do
       json = show_camera(camera, { owner: { photos: true } })
       assert_equal [camera.photo_id], json['owner']['photos'].map { |photo| photo['id'] }
       assert_not json['owner'].key?('email')
@@ -180,13 +180,13 @@ class ControllerIncludesTest < ActionDispatch::IntegrationTest
     camera, account = camera_with_owner
 
     [:owners, :owners_relation].each do |name|
-      with_method_includes(-> { association name, types: ['Account'] }, Class.new(AccountPolicy) { remove :email }) do
+      with_method_includes(-> { computed name, types: ['Account'] }, Class.new(AccountPolicy) { remove :email }) do
         json = show_camera(camera, [name])
         assert_equal [account.id], json[name.to_s].map { |owner| owner['id'] }
         assert_not json[name.to_s].first.key?('email'), "Expected 'email' hidden by the account's Policy in #{name}"
       end
 
-      with_method_includes(-> { association name, policy: CamerasController::AccountWithoutEmailPolicy }) do
+      with_method_includes(-> { computed name, policy: CamerasController::AccountWithoutEmailPolicy }) do
         json = show_camera(camera, [name])
         assert_equal [account.id], json[name.to_s].map { |owner| owner['id'] }
         assert_not json[name.to_s].first.key?('email'), "Expected 'email' hidden by the association's policy in #{name}"
@@ -197,7 +197,7 @@ class ControllerIncludesTest < ActionDispatch::IntegrationTest
   test "a method include that returns no records renders an empty array" do
     camera = create(:camera)
 
-    with_method_includes(-> { associations :owners, :owners_relation, types: ['Account'] }) do
+    with_method_includes(-> { computed :owners, :owners_relation, types: ['Account'] }) do
       json = show_camera(camera, [:owners, :owners_relation])
       assert_equal [], json['owners']
       assert_equal [], json['owners_relation']
@@ -207,7 +207,7 @@ class ControllerIncludesTest < ActionDispatch::IntegrationTest
   test "a method include that returns nil renders null" do
     camera = create(:camera)
 
-    with_method_includes(-> { association :owner, types: ['Account'] }) do
+    with_method_includes(-> { computed :owner, types: ['Account'] }) do
       json = show_camera(camera, [:owner])
       assert json.key?('owner')
       assert_nil json['owner']
@@ -225,12 +225,12 @@ class ControllerIncludesTest < ActionDispatch::IntegrationTest
   test "a method include that returns a model that isn't an ActiveRecord raises" do
     camera = create(:camera)
 
-    with_method_includes(-> { association :lens }) do
+    with_method_includes(-> { computed :lens }) do
       assert_method_include_raises(camera, :lens, /The include lens \(Camera#lens\) returned Lens, which has no Policy.*a model that isn't an ActiveRecord can't have a Policy/)
     end
 
     # Nor can the association's policy render one
-    with_method_includes(-> { association :lens, policy: CamerasController::AccountWithoutEmailPolicy }) do
+    with_method_includes(-> { computed :lens, policy: CamerasController::AccountWithoutEmailPolicy }) do
       assert_method_include_raises(camera, :lens, /returned Lens, which has no Policy/)
     end
   end
@@ -238,7 +238,7 @@ class ControllerIncludesTest < ActionDispatch::IntegrationTest
   test "a method include that returns an object that isn't plain JSON data raises" do
     camera = create(:camera)
 
-    with_method_includes(-> { association :strap }) do
+    with_method_includes(-> { computed :strap }) do
       assert_method_include_raises(camera, :strap, /The include strap \(Camera#strap\) returned Strap, which has no Policy/)
     end
   end
@@ -246,7 +246,7 @@ class ControllerIncludesTest < ActionDispatch::IntegrationTest
   test "a method include that returns plain JSON data renders it whole" do
     camera = create(:camera)
 
-    with_method_includes(-> { associations :shutter_count, :settings, :specs }) do
+    with_method_includes(-> { computed :shutter_count, :settings, :specs }) do
       json = show_camera(camera, [:shutter_count, :settings, :specs])
       assert_equal 42, json['shutter_count']
       assert_equal({
@@ -266,7 +266,7 @@ class ControllerIncludesTest < ActionDispatch::IntegrationTest
   test "a method include that returns a record in a Hash or a Set, or among other values in an Array, raises" do
     camera, _account = camera_with_owner
 
-    with_method_includes(-> { associations :owner_summary, :owner_and_count, :owner_set, types: ['Account'] }) do
+    with_method_includes(-> { computed :owner_summary, :owner_and_count, :owner_set, types: ['Account'] }) do
       assert_method_include_raises(camera, :owner_summary, /returned Hash containing Account, which has no Policy to render with; a record renders with its Policy only when/)
       assert_method_include_raises(camera, :owner_and_count, /returned Array containing Account, which has no Policy/)
       assert_method_include_raises(camera, :owner_set, /returned Set containing Account, which has no Policy/)

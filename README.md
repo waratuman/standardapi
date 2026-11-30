@@ -426,14 +426,19 @@ column is NOT NULL and not auto populated, unless it's only writable on update.
 ###### Associations
 
 What a request may include is what the Policy declares with `association` or
-`associations`, an association or a method rendered as an include. Including
-anything else is rejected with a 400. What's included of an included record is
-checked against what its own Policy declares, or the `policy` the association
-gives in its place, at every level below it:
+`associations`, the model's associations, and `computed`, its methods, a value
+computed on request. Including anything else is rejected with a 400. What's
+included of an included record is checked against what its own Policy
+declares, or the `policy` the association gives in its place, at every level
+below it:
 
     class PhotoPolicy < StandardAPI::Policy
       associations :author, :camera        # include[author][photos] if AuthorPolicy declares photos
+      computed :exif, :histogram           # include[exif] calls photo.exif
     end
+
+A method declared with `association`, or an association declared with
+`computed`, raises `ArgumentError` once the Policy checks an include.
 
 An association only renders when the `include` param asks for it. On
 `#create` and `#update`, so do the associations written through nested
@@ -444,7 +449,7 @@ don't stop an association from being asked for, only from rendering, and one
 declared in an `attributes_for` block can be asked for when it's declared for
 the key a `nil` record gives.
 
-Under a polymorphic association or a method there's no single model to check
+Under a polymorphic association or a computed method there's no single model to check
 what's included of it against. It's checked against the `policy` the
 association gives, if it gives a Policy class, or else the Policies of the
 models its `types` name: each include is permitted if one of them declares it,
@@ -492,9 +497,10 @@ permitted by every one: above, `include[owner][where]` is only permitted on what
 `NamePolicy` makes filterable too. A Policy it gives a record that's neither
 raises `ArgumentError`.
 
-The same goes for a method: a record it returns, or a relation or an Array of
-records, renders as the records of an association do, with their own Policy or
-the `policy` given. Plain JSON data it returns, nil, a String, Symbol, Numeric,
+The same goes for `computed`, which takes `policy`, `policies`, `types`, `if`
+and `unless` as `association` does: a record its method returns, or a relation
+or an Array of records, renders as the records of an association do, with
+their own Policy or the `policy` given. Plain JSON data it returns, nil, a String, Symbol, Numeric,
 true, false, Date, Time or `ActiveSupport::Duration` (as its seconds), or a
 Hash, an Array or a Set (as an Array) of them, is rendered whole.
 Anything else raises `StandardAPI::MissingPolicy` rather than rendering it with
@@ -504,12 +510,12 @@ record in a Hash, or in an Array with anything but records, isn't rendered with
 its Policy. Return a Hash of what to render instead. A response that includes a
 method isn't cached.
 
-A method can take params from the request, nested in its include under
-`params`, when its Policy says which with `params`:
+A computed method can take params from the request, nested in its include
+under `params`, when its Policy says which with `params`:
 
-    association :history, params: [:status, { range: [:gt, :lt] }]  # only these
-    association :snapshots, params: {}                                # any
-    association :readings, params: :readings_params                   # what a method gives
+    computed :history, params: [:status, { range: [:gt, :lt] }]  # only these
+    computed :snapshots, params: {}                                # any
+    computed :readings, params: :readings_params                   # what a method gives
 
     # include[history][params][status]=inactive => camera.history(status: 'inactive')
 
@@ -523,7 +529,7 @@ called without arguments when none are sent, and with them whatever it
 accepts, so one that's sent params takes an argument. What a method returns is
 rendered as above, so `include[photos_by_format][params][format]=png` can
 include `account` of the photos too. Every Policy its records can render with
-has to give it the same params. `params` is only for a method; on an
+has to give it the same params. `params` is only for `computed`; on an
 association it raises `ArgumentError`.
 
 **It replaces their own Policy, so nothing their own Policy hides is hidden

@@ -33,10 +33,11 @@
   ActiveRecord, or a Hash containing a record, raises
   `StandardAPI::MissingPolicy` rather than rendering it with `as_json`.
 - Remove ACL `includes`. What can be included is what the model's Policy
-  declares with `association` and `associations`, an association or a method;
-  anything else is rejected with a 400, and what's included of an included
-  record is checked against its own Policy, or the association's `policy:`.
-  Under a polymorphic association or a method, what's included of it is
+  declares with `association` and `associations`, an association, or
+  `computed`, a method; anything else is rejected with a 400, and what's
+  included of an included record is checked against its own Policy, or the
+  association's `policy:`.
+  Under a polymorphic association or a computed method, what's included of it is
   checked against the Policies of the models the association's `types:` name.
   A `policy:` given as a Proc or method name that gives a record another
   Policy than it gives the model lists it in `policies:`, or raises
@@ -182,21 +183,25 @@ out of each model's Policy, which renders only what it declares:
       attributes :id, :name, :email
     end
 
-ACL `includes` has been replaced by the associations each model's Policy
-declares, which decide both what can be included and what renders. Delete ACL
-`includes` methods and move what they permitted into the Policy. For anything it permitted under a polymorphic
-association or a method, list the models it can be in that association's
-`types`, and declare what can be included of them in their Policies:
+ACL `includes` has been replaced by the associations and computed methods
+each model's Policy declares, which decide both what can be included and what
+renders. Delete ACL `includes` methods and move what they permitted into the
+Policy: an association with `association`, and a method with `computed`. For
+anything it permitted under a polymorphic association or a method, list the
+models it can be in that association's `types`, and declare what can be
+included of them in their Policies:
 
     # Before, in PhotoACL
     def includes
-      { author: true, camera: true, subject: [:landlord] }
+      { author: true, camera: true, subject: [:landlord], exif: true }
     end
 
-    # After: subject is polymorphic, and PropertyPolicy declares landlord
+    # After: subject is polymorphic, PropertyPolicy declares landlord, and
+    # exif is a method of Photo
     class PhotoPolicy < StandardAPI::Policy
       associations :author, :camera
       association :subject, types: [Property]
+      computed :exif
     end
 
 ACL `orders`, and a controller's `<model>_orders` methods, have been replaced
@@ -407,9 +412,15 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
   one it adds is read from the record. Each definition has one `type`, the
   attribute's ActiveModel type, and a `comment`, which the JSON Schemas
   render as `description`.
-- A method rendered as an include can take params from the request, nested
+- A Policy declares the methods a request may include with `computed`, ie.
+  `computed :data`, and the model's associations with `association`; a
+  method declared with `association`, or an association with `computed`,
+  raises `ArgumentError` once the Policy checks an include. `computed` takes
+  `policy`, `policies`, `types`, `if`, `unless` and `params`, but not
+  `orderable`, `filterable` or `writable`.
+- A computed method can take params from the request, nested
   in its include under `params`, ie. `include[history][params][status]=inactive`
-  calls `history(status: 'inactive')`. `association :history, params:` says
+  calls `history(status: 'inactive')`. `computed :history, params:` says
   which: an Array as `ActionController::Parameters#permit` takes it, passed as
   a Hash with Symbol keys, and any other param is a 400; `{}` for any, passed
   as the `ActionController::Parameters` sent; or a method name or Proc run on
