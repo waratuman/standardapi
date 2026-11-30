@@ -814,10 +814,10 @@ module StandardAPI
         permit.each do |name, entry|
           next if StandardAPI::Controller::RESERVED_INCLUDE_KEYS.include?(name.to_s)
 
-          # An attribute is included by name; what's nested under it is left
-          # out, and one that renders anyway is a no-op
+          # An attribute is included by name, with nothing nested under it;
+          # one that renders anyway is a no-op
           if entry[:attribute]
-            properties[name.to_s] = { 'anyOf' => [{ 'enum' => [true, 'true'] }, { 'type' => 'object' }] }
+            properties[name.to_s] = { 'enum' => [true, 'true'] }
             next
           end
 

@@ -23,10 +23,13 @@ class PolicyAutoincludeTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "what's nested under an attribute is left out, and it's still included" do
-    with_camera_policy(proc { attribute :make, autoinclude: false }) do
-      json = show(camera_path(create(:camera, make: 'Leica'), format: 'json'), { make: { foo: true, where: { x: 1 } } })
-      assert_equal 'Leica', json['make']
+  test 'an attribute has nothing below it to include' do
+    [proc { attribute :make, autoinclude: false }, proc {}].each do |declarations|
+      with_camera_policy(declarations) do
+        get camera_path(create(:camera), format: 'json'), params: { include: { make: { foo: true } } }, as: :json
+        assert_response :bad_request
+        assert_match 'make[foo]', response.body
+      end
     end
   end
 
@@ -34,7 +37,6 @@ class PolicyAutoincludeTest < ActionDispatch::IntegrationTest
     with_camera_policy(proc {}) do
       camera = create(:camera, make: 'Leica')
       assert_equal 'Leica', show(camera_path(camera, format: 'json'), [:make])['make']
-      assert_equal 'Leica', show(camera_path(camera, format: 'json'), { make: { foo: true } })['make']
 
       # So making one autoinclude: true doesn't reject clients that ask for it
       get camera_path(camera, format: 'json'), params: { include: [:serial_last4] }, as: :json
@@ -115,7 +117,7 @@ class PolicyAutoincludeTest < ActionDispatch::IntegrationTest
 
       query = show(query_schema_cameras_path(format: 'json'))
       include = query['$defs'].values.find { |definition| definition.dig('properties', 'make') }
-      assert_equal({ 'anyOf' => [{ 'enum' => [true, 'true'] }, { 'type' => 'object' }] }, include['properties']['make'])
+      assert_equal({ 'enum' => [true, 'true'] }, include['properties']['make'])
     end
   end
 

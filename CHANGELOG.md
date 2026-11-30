@@ -426,7 +426,7 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
   autoincluded renders at every level, preloaded and cached as what's asked
   for is, and stops below records of a model and Policy already on the
   path. Any declared attribute can be named in the `include` param, a no-op
-  for one that renders anyway, and what's nested under it is left out. Each
+  for one that renders anyway, with nothing nested under it (a 400). Each
   attribute definition has an `autoinclude` key, and the read and query
   schemas describe what renders and what can be asked for.
 - A computed method can take params from the request, nested

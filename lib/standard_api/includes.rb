@@ -115,7 +115,7 @@ module StandardAPI
     # levels above: below records of candidates already on it, nothing more
     # is autoincluded, so Policies autoincluding each other end. A declared
     # attribute can be included by name, which renders one declared
-    # <tt>autoinclude: false</tt>; what's nested under it is left out.
+    # <tt>autoinclude: false</tt>, with nothing nested under it.
     def sanitize_candidate_includes(includes, candidates, polymorphic: false, path: [])
       # name => [model, what its Policy declares of it, the Policy], for each
       # declaring it
@@ -144,8 +144,10 @@ module StandardAPI
       includes.each do |k, v|
         name = k.to_s
         if declared.key?(name) && declared[name].any? { |_, entry, _| entry[:attribute] }
-          # An attribute is included by name, with nothing below it, so
-          # what's nested is left out. One that renders anyway needn't be.
+          # An attribute is included by name, with nothing below it. One
+          # that renders anyway needn't be.
+          raise StandardAPI::UnpermittedParameters.new(v.keys.map { |key| "#{k}[#{key}]" }) if v.is_a?(Hash) && v.any?
+
           permitted[k] = {} if declared[name].any? { |_, entry, _| !entry[:autoinclude] }
           next
         end

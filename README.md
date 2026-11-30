@@ -459,8 +459,8 @@ records of a model and Policy already on the path, nothing more is
 autoincluded, so Policies autoincluding each other end. Any attribute the
 Policy declares can be named in the `include` param, which renders one
 declared `autoinclude: false` and is a no-op for the rest, so changing
-`autoinclude` doesn't reject a client that asks for it. What's nested under
-an attribute's include is left out.
+`autoinclude` doesn't reject a client that asks for it. Nothing can be
+nested under an attribute's include.
 
 Declarations are checked for the model, with a `nil` record: `if` and `unless`
 don't stop an association from being asked for, only from rendering, and one
