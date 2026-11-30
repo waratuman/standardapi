@@ -12,7 +12,7 @@ class PolicyOrderableTest < ActionDispatch::IntegrationTest
       attributes :id, :make, orderable: true
       attribute :created_at
       association :photo, orderable: true
-      association :specs
+      computed :specs
     end
 
     assert_equal %w[id make photo], orderable(policy)

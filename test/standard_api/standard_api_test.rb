@@ -111,7 +111,9 @@ class PropertiesControllerTest < ActionDispatch::IntegrationTest
 
   test "Policy#declared_includes is what the Policy declares can be included" do
     includes = AccountPolicy.new(AccountsController.new, Account).declared_includes
-    assert_equal %w[photos property subject], includes.keys.sort
+    assert_equal %w[photos property subject], includes.reject { |_, entry| entry[:attribute] }.keys.sort
+    # Its attributes can be named too, and render anyway
+    assert_equal [true, true], includes['email'].values_at(:attribute, :autoinclude)
     assert_equal [Property], includes['subject'][:types]
     assert_nil includes['photos'][:policy]
   end
@@ -121,7 +123,7 @@ class PropertiesControllerTest < ActionDispatch::IntegrationTest
     assert_raises(StandardAPI::UnpermittedParameters) { sanitize.call }
 
     # file is a method of Document
-    policies = ApplicationController.standard_api_policies.merge('document' => Class.new(DocumentPolicy) { association :file })
+    policies = ApplicationController.standard_api_policies.merge('document' => Class.new(DocumentPolicy) { computed :file })
     ApplicationController.stubs(:standard_api_policies).returns(policies)
     assert_equal({ 'file' => {} }, sanitize.call)
   ensure

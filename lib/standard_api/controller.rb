@@ -6,7 +6,7 @@ module StandardAPI
 
     # Keys that may appear alongside association names in an `include` and that
     # scope the query rather than name a relation.
-    RESERVED_INCLUDE_KEYS = ['limit', 'offset', 'order', 'when', 'where', 'distinct', 'distinct_on'].freeze
+    RESERVED_INCLUDE_KEYS = ['limit', 'offset', 'order', 'when', 'where', 'distinct', 'distinct_on', 'params'].freeze
 
     delegate :preloadables, :model_partial,
       :read_schema_for, :write_schema_for, :query_schema_for, to: :helpers
@@ -513,11 +513,8 @@ module StandardAPI
     end
 
     def includes
-      @includes ||= if params[:include]
-        sanitize_includes(params[:include], model)
-      else
-        {}
-      end
+      # Sanitized whether it's sent or not, for what the Policies autoinclude
+      @includes ||= sanitize_includes(params[:include], model)
 
       # What a create or update wrote through nested attributes renders too,
       # where the Policy declares it

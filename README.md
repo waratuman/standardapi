@@ -426,25 +426,48 @@ column is NOT NULL and not auto populated, unless it's only writable on update.
 ###### Associations
 
 What a request may include is what the Policy declares with `association` or
-`associations`, an association or a method rendered as an include. Including
-anything else is rejected with a 400. What's included of an included record is
-checked against what its own Policy declares, or the `policy` the association
-gives in its place, at every level below it:
+`associations`, the model's associations, and `computed`, its methods, a value
+computed on request. Including anything else is rejected with a 400. What's
+included of an included record is checked against what its own Policy
+declares, or the `policy` the association gives in its place, at every level
+below it:
 
     class PhotoPolicy < StandardAPI::Policy
       associations :author, :camera        # include[author][photos] if AuthorPolicy declares photos
+      computed :exif, :histogram           # include[exif] calls photo.exif
     end
 
-An association only renders when the `include` param asks for it. On
-`#create` and `#update`, so do the associations written through nested
-attributes (see [Writes](#writes)), where the Policy declares them.
+A method declared with `association`, or an association declared with
+`computed`, raises `ArgumentError` once the Policy checks an include.
+
+An association or computed method only renders when the `include` param asks
+for it. On `#create` and `#update`, so do the associations written through
+nested attributes (see [Writes](#writes)), where the Policy declares them.
+
+`autoinclude` changes that: an attribute renders whether it's asked for or
+not, unless it's declared `autoinclude: false`, and an association or
+computed method only when asked for, unless it's declared `autoinclude: true`:
+
+    class PhotoPolicy < StandardAPI::Policy
+      attribute :exif_raw, autoinclude: false   # only with include[exif_raw]
+      association :account, autoinclude: true   # whatever the include param
+    end
+
+What's autoincluded renders at every level, ie. the account of each photo an
+included album has, and is preloaded and cached as what's asked for is. Below
+records of a model and Policy already on the path, nothing more is
+autoincluded, so Policies autoincluding each other end. Any attribute the
+Policy declares can be named in the `include` param, which renders one
+declared `autoinclude: false` and is a no-op for the rest, so changing
+`autoinclude` doesn't reject a client that asks for it. Nothing can be
+nested under an attribute's include.
 
 Declarations are checked for the model, with a `nil` record: `if` and `unless`
 don't stop an association from being asked for, only from rendering, and one
 declared in an `attributes_for` block can be asked for when it's declared for
 the key a `nil` record gives.
 
-Under a polymorphic association or a method there's no single model to check
+Under a polymorphic association or a computed method there's no single model to check
 what's included of it against. It's checked against the `policy` the
 association gives, if it gives a Policy class, or else the Policies of the
 models its `types` name: each include is permitted if one of them declares it,
@@ -492,9 +515,10 @@ permitted by every one: above, `include[owner][where]` is only permitted on what
 `NamePolicy` makes filterable too. A Policy it gives a record that's neither
 raises `ArgumentError`.
 
-The same goes for a method: a record it returns, or a relation or an Array of
-records, renders as the records of an association do, with their own Policy or
-the `policy` given. Plain JSON data it returns, nil, a String, Symbol, Numeric,
+The same goes for `computed`, which takes `policy`, `policies`, `types`, `if`
+and `unless` as `association` does: a record its method returns, or a relation
+or an Array of records, renders as the records of an association do, with
+their own Policy or the `policy` given. Plain JSON data it returns, nil, a String, Symbol, Numeric,
 true, false, Date, Time or `ActiveSupport::Duration` (as its seconds), or a
 Hash, an Array or a Set (as an Array) of them, is rendered whole.
 Anything else raises `StandardAPI::MissingPolicy` rather than rendering it with
@@ -503,6 +527,28 @@ isn't an ActiveRecord can't have a Policy, not even one `policy` gives, and a
 record in a Hash, or in an Array with anything but records, isn't rendered with
 its Policy. Return a Hash of what to render instead. A response that includes a
 method isn't cached.
+
+A computed method can take params from the request, nested in its include
+under `params`, when its Policy says which with `params`:
+
+    computed :history, params: [:status, { range: [:gt, :lt] }]  # only these
+    computed :snapshots, params: {}                                # any
+    computed :readings, params: :readings_params                   # what a method gives
+
+    # include[history][params][status]=inactive => camera.history(status: 'inactive')
+
+An Array lists the params it takes, as `ActionController::Parameters#permit`
+takes them, and they're passed as a Hash with Symbol keys; any other is a 400
+(`StandardAPI::UnpermittedParameters`). `{}` passes the
+`ActionController::Parameters` sent, for the method to permit. A method name or
+Proc runs on the Policy, given those Parameters, and returns what's passed, or
+raises `StandardAPI::UnpermittedParameters` to reject them. The method is
+called without arguments when none are sent, and with them whatever it
+accepts, so one that's sent params takes an argument. What a method returns is
+rendered as above, so `include[photos_by_format][params][format]=png` can
+include `account` of the photos too. Every Policy its records can render with
+has to give it the same params. `params` is only for `computed`; on an
+association it raises `ArgumentError`.
 
 **It replaces their own Policy, so nothing their own Policy hides is hidden
 unless it declares so too.** To start from what their own Policy renders, and
@@ -561,6 +607,7 @@ attributes share their definitions before the Policy sees them.
 | `read_only`      | Not `writable` in the Policy, only writable on create, or readonly on the model (`attr_readonly`)           |
 | `required`       | NOT NULL and writable on create (`writable` in the Policy, not auto populated), or validated for presence or acceptance without `allow_nil`. An `attr_readonly` attribute can be set on create, so it can be both `read_only` and `required` |
 | `validations`    | `[{ kind: :length, options: { maximum: 12 } }, ...]`                                                        |
+| `autoinclude`    | Whether it renders without the `include` param asking for it. `true` unless the Policy declares it `autoinclude: false` |
 
 An attribute the model declares without a column (`attribute :nickname,
 :string` in the model) has `nil` for `default`, `null`, `comment` and

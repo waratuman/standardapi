@@ -12,7 +12,7 @@ class PolicyFilterableTest < ActionDispatch::IntegrationTest
       attributes :id, :make, filterable: true
       attribute :created_at
       association :photo, filterable: true
-      association :specs
+      computed :specs
     end
 
     assert_equal({ 'id' => :all, 'make' => :all, 'photo' => :all }, filterable(policy))

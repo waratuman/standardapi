@@ -26,7 +26,7 @@ module StandardAPI
           when true
             preloads[key] = value
           when Hash, ActiveSupport::HashWithIndifferentAccess
-            if !value.keys.any? { |x| ['when', 'where', 'limit', 'offset', 'order', 'distinct'].include?(x) }
+            if !value.keys.any? { |x| ['when', 'where', 'limit', 'offset', 'order', 'distinct', 'params'].include?(x) }
                preloads[key.to_sym] = preloadables_hash(value)
             end
           end
@@ -44,7 +44,7 @@ module StandardAPI
         when true
           preloads[key] = value
         when Hash, ActiveSupport::HashWithIndifferentAccess
-          if !value.keys.any? { |x| [ 'when', 'where', 'limit', 'offset', 'order', 'distinct' ].include?(x) }
+          if !value.keys.any? { |x| [ 'when', 'where', 'limit', 'offset', 'order', 'distinct', 'params' ].include?(x) }
             preloads[key] = preloadables_hash(value)
           end
         end
@@ -69,6 +69,22 @@ module StandardAPI
       else
         'application/record'
       end
+    end
+
+    # What the method +name+ of +record+, rendered as an include, returns.
+    # It's called with the params a request nested in +sub_include+, its
+    # include, under +params+ (see Includes#sanitize_include_params), and
+    # without arguments when there are none. Params permitted, or a Hash, are
+    # passed as a Hash with Symbol keys, ie. <tt>history(status: 'inactive')</tt>;
+    # Parameters not permitted as sent, for the method to permit.
+    def included_method_value(record, name, sub_include)
+      params = sub_include['params'] if sub_include.is_a?(Hash)
+      return record.send(name) if params.nil?
+
+      if params.is_a?(Hash) || (params.is_a?(ActionController::Parameters) && params.permitted?)
+        params = params.to_h.deep_symbolize_keys
+      end
+      record.send(name, params)
     end
 
     # The records to render for +value+, what a method rendered as an include
@@ -199,7 +215,7 @@ module StandardAPI
     end
 
     def cached_at_columns_for_includes(includes)
-      includes.select { |k,v| !['when', 'where', 'limit', 'order', 'distinct', 'distinct_on'].include?(k) }.map do |k, v|
+      includes.select { |k,v| !['when', 'where', 'limit', 'order', 'distinct', 'distinct_on', 'params'].include?(k) }.map do |k, v|
         ["#{k}_cached_at"] + cached_at_columns_for_includes(v).map { |v2| "#{k}_#{v2}" }
       end.flatten
     end

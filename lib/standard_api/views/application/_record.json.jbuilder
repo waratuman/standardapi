@@ -1,5 +1,5 @@
 policy = record_policy(record, local_assigns[:policy])
-policy.attributes.each do |definition|
+policy.rendered_attributes(includes).each do |definition|
   serialize_attribute(json, record, definition[:name], definition[:type]&.to_sym)
 end
 
@@ -61,7 +61,7 @@ policy.includes(includes).each do |name, sub_include, sub_policy|
     end
   else
     if record.respond_to?(name)
-      value = record.send(name)
+      value = included_method_value(record, name, sub_include)
       if value.nil?
         json.set! name, nil
       elsif value.is_a?(::ActiveRecord::Base)

@@ -351,7 +351,7 @@ module StandardAPI
         # What the Policy leaves out of every record, ie. an association it
         # doesn't declare, isn't described
         policy = controller.record_policy(model, through)
-        properties = policy.attributes.to_h do |definition|
+        properties = policy.rendered_attributes(includes).to_h do |definition|
           [definition[:name].to_s, json_schema_attribute_read(model, definition)]
         end
         # Columns are always rendered. Other attributes may not be loaded, ie.
@@ -814,6 +814,13 @@ module StandardAPI
         permit.each do |name, entry|
           next if StandardAPI::Controller::RESERVED_INCLUDE_KEYS.include?(name.to_s)
 
+          # An attribute is included by name, with nothing nested under it;
+          # one that renders anyway is a no-op
+          if entry[:attribute]
+            properties[name.to_s] = { 'enum' => [true, 'true'] }
+            next
+          end
+
           association = model&.reflect_on_association(name)
           sub_name = "#{prefix.to_s.delete_suffix('Include')}#{name.to_s.camelize}Include"
           sub = if association && !association.polymorphic?
@@ -836,13 +843,25 @@ module StandardAPI
           # The +when+ of an include is checked against the model it's on, and
           # the include's schema is shared by every model including it. An
           # include with nothing to include of its own, ie. a method or a
-          # polymorphic association permitted by name, still takes a +when+.
-          if model
-            condition = { 'when' => json_schema_when_ref(model, defs) }
-            sub = if sub
-              { 'allOf' => [sub, { 'properties' => condition }] }
+          # polymorphic association permitted by name, still takes a +when+,
+          # and a method that takes params takes them under +params+
+          # (Policy#include_params).
+          own = {}
+          own['when'] = json_schema_when_ref(model, defs) if model
+          own['params'] = { 'type' => 'object', 'description' => 'Passed to the method as its argument.' } if entry[:params]
+          if own.any?
+            if !sub
+              sub = { 'type' => 'object', 'properties' => own, 'additionalProperties' => false }
+            elsif !own.key?('params')
+              sub = { 'allOf' => [sub, { 'properties' => own }] }
             else
-              { 'type' => 'object', 'properties' => condition, 'additionalProperties' => false }
+              # What the records a method returns can include is shared with
+              # other includes of them, which don't take +params+, so it's
+              # described as either what they include or its +params+
+              sub = { 'anyOf' => [
+                { 'allOf' => [sub, { 'properties' => own.except('params') }] },
+                { 'type' => 'object', 'properties' => own, 'additionalProperties' => false }
+              ] }
             end
           end
 
