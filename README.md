@@ -331,14 +331,27 @@ name => what it takes:
 with `{ kind: :array }` for an array column.
 
 What's writable is decided for the record being created or updated, before
-the params are assigned. An `if` or `unless` decides what renders, not what's
-writable, so a hidden attribute can still be written; one declared in an
-`attributes_for` block is writable when it's declared for the record's key.
-`writable: false` and `remove` take one back.
+the params are assigned. An attribute's `if` or `unless` decides what renders,
+not what's writable, so a hidden attribute can still be written; one declared
+in an `attributes_for` block is writable when it's declared for the record's
+key. `writable: false` and `remove` take one back.
+
+`if:` and `unless:` inside `writable` permit it only when they pass. They're
+run like an attribute's, for the record being written, or nil for a model, so
+`schema/write.json` lists what passes for the requester:
+
+    class UserPolicy < StandardAPI::Policy
+      attribute :roles, writable: { if: :admin? }
+      attribute :email, writable: { on: :update, unless: -> { record.locked? } }
+    end
+
+One that fails leaves it unpermitted, as if it weren't writable, so it's
+dropped, or raises per `action_on_unpermitted_parameters`. To reject a write
+with a 400 whatever that's set to, raise in a `filter`.
 
 `writable` on its own permits names without declaring them, so they aren't
-rendered: a password, or an `attr_accessor`. It takes `on:`, and `permit:` for
-a strong parameters permit.
+rendered: a password, or an `attr_accessor`. It takes `on:`, `if:` and
+`unless:`, and `permit:` for a strong parameters permit.
 
 `assign` sets an attribute on the server, ie. the author of a new record:
 

@@ -438,6 +438,14 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
   the Policy, given those Parameters, that returns what's passed or raises
   `StandardAPI::UnpermittedParameters`. Without params sent, the method is
   called without arguments. `params` is a reserved include key, like `where`.
+- `writable:` and standalone `writable` take `if:` and `unless:`, ie.
+  `attribute :roles, writable: { if: :admin? }`, permitting it only when they
+  pass. They run like an attribute's conditions, for the record being
+  written or nil for a model. One that fails leaves it unpermitted, so it's
+  dropped (or raises per `action_on_unpermitted_parameters`), and
+  `schema/write.json` leaves it out for that requester. An association's
+  `writable:` takes them too. The `if:` and `unless:` of the attribute itself
+  still decide only what renders.
 - Each resource serves three JSON Schemas (2020-12), built from its Policy,
   each drawn only with the actions it describes:
   - `schema/read.json`: a record as `#show` and `#index` render it, with the
