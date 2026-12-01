@@ -47,14 +47,14 @@ module StandardAPI
       OPTIONS = (DEFAULTS.keys - [:name, :type]).freeze
       ASSOCIATION_OPTIONS = [:policy, :policies, :types, :autoinclude].freeze
       COMPUTED_OPTIONS = [:policy, :policies, :types, :params, :autoinclude].freeze
-      WRITABLE_OPTIONS = [:on, :permit, :policy].freeze
+      WRITABLE_OPTIONS = [:on, :permit, :policy, :if, :unless].freeze
       ASSIGN_OPTIONS = [:on, :with].freeze
       FILTER_OPTIONS = [:on].freeze
 
       # +writable+, as standalone +writable+ takes it, as { on:, permit:,
-      # policy: }, or nil when it's false. +permit+ is for an attribute and
-      # +policy+ for an association, which it can't tell apart without the
-      # model. Raises ArgumentError if it's invalid.
+      # policy:, if:, unless: }, or nil when it's false. +permit+ is for an
+      # attribute and +policy+ for an association, which it can't tell apart
+      # without the model. Raises ArgumentError if it's invalid.
       def self.writable_options(name, writable)
         options = case writable
         when nil, false then return nil
@@ -71,6 +71,11 @@ module StandardAPI
         end
         if options.key?(:policy) && !(options[:policy].is_a?(Class) && options[:policy] < StandardAPI::Policy)
           raise ArgumentError, "the writable policy of #{name} must be a subclass of StandardAPI::Policy"
+        end
+        options.slice(:if, :unless).each do |kind, condition|
+          if !condition.is_a?(Symbol) && !condition.is_a?(Proc)
+            raise ArgumentError, "the writable #{kind} of #{name} must be a Symbol or a Proc"
+          end
         end
 
         options.freeze
@@ -355,8 +360,11 @@ module StandardAPI
       # nested to any depth. +permit+ gives it as strong parameters do
       # instead, ie. <tt>[]</tt> for an array or
       # <tt>[:name, { filter: {} }]</tt> for an array of objects. +on+ is +:create+ or +:update+ to permit it only on
-      # one; a model, ie. for the schema, is a create. An association is
-      # written through nested attributes, as with
+      # one; a model, ie. for the schema, is a create. +if+ and +unless+
+      # permit it only when they pass, for the record being written or nil
+      # for a model, ie. <tt>writable :roles, if: :admin?</tt>; one that
+      # fails leaves it unpermitted, as if it weren't writable. An association
+      # is written through nested attributes, as with
       # <tt>association name, writable: true</tt>, so takes +policy+ in place
       # of +permit+.
       def writable(*names, **options)
@@ -687,7 +695,8 @@ module StandardAPI
         builder.apply(defaults, model)
 
       failed = failed_conditions(record)
-      failed.empty? ? definitions : definitions.reject { |definition| failed.include?(definition[:name]) }
+      definitions = definitions.reject { |definition| failed.include?(definition[:name]) } if !failed.empty?
+      record.nil? ? without_failed_writables(builder, definitions) : definitions
     end
 
     # Names of the attributes +record+ doesn't render for this requester
@@ -799,9 +808,9 @@ module StandardAPI
     #   { kind: :permit, permit: }  what its strong parameters permit, ie.
     #                      <tt>[:name, { filter: {} }]</tt>, gives
     #
-    # It's asked before the params are assigned, so +if+ and +unless+, which
-    # decide what renders, don't apply. Associations are apart
-    # (#permitted_associations).
+    # It's asked before the params are assigned, so the +if+ and +unless+ of
+    # the attribute, which decide what renders, don't apply; those of its
+    # +writable+ do. Associations are apart (#permitted_associations).
     def writable_attributes(record)
       writable_for(record).each_with_object({}) do |(name, options), writable|
         next if model.reflect_on_association(name)
@@ -824,7 +833,7 @@ module StandardAPI
     # The names of the associations a create or update of +record+ may write
     # through nested attributes, a model (nil) being a create: those declared
     # +writable+, on that action, or on +on+ when it's given. As with
-    # #writable_attributes, +if+ and +unless+ don't apply. What's written of
+    # #writable_attributes, only the +if+ and +unless+ of +writable+ apply. What's written of
     # the associated records is up to their own model's Policy.
     def permitted_associations(record, on: nil)
       builder = builder_for(record)
@@ -966,7 +975,14 @@ module StandardAPI
     # the other action
     def writable_for(record, on: nil)
       on ||= action_for(record)
-      builder_for(record).writable_attributes.reject { |_, options| options[:on] && options[:on] != on }
+      builder_for(record).writable_attributes.reject do |_, options|
+        (options[:on] && options[:on] != on) || writable_condition_failed?(options, record)
+      end
+    end
+
+    # Whether the writable +if+ or +unless+ in +options+ fails for +record+
+    def writable_condition_failed?(options, record)
+      options.slice(:if, :unless).any? { |kind, condition| !!resolve(condition, record) == (kind == :unless) }
     end
 
     # What's declared with +assign+ for +record+, less what's only assigned
@@ -983,6 +999,20 @@ module StandardAPI
         end
 
         options[:on] && options[:on] != on
+      end
+    end
+
+    # +definitions+ of a model, with those whose writable +if+ or +unless+
+    # fails for it read only and not required. A record's aren't changed, so
+    # rendering one doesn't run them.
+    def without_failed_writables(builder, definitions)
+      failed = builder.writable_attributes.filter_map do |name, options|
+        name if writable_condition_failed?(options, nil)
+      end
+      return definitions if failed.empty?
+
+      definitions.map do |definition|
+        failed.include?(definition[:name]) ? definition.merge(read_only: true, required: false) : definition
       end
     end
 

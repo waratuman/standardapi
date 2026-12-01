@@ -98,7 +98,7 @@ class PolicyWritableTest < ActionDispatch::IntegrationTest
   test 'an invalid writable raises when it is declared' do
     assert_raises(ArgumentError) { empty_policy_class { attribute :make, writable: :yes } }
     assert_raises(ArgumentError) { empty_policy_class { attribute :make, writable: { on: :destroy } } }
-    assert_raises(ArgumentError) { empty_policy_class { attribute :make, writable: { if: :admin? } } }
+    assert_raises(ArgumentError) { empty_policy_class { attribute :make, writable: { when: :admin? } } }
     assert_raises(ArgumentError) { empty_policy_class { writable :make, on: :destroy } }
   end
 
