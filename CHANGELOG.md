@@ -7,8 +7,8 @@
 - Require Ruby 3.3 or later and activerecord-sort 8.1 or later, below 9.
 - Remove `StandardAPI::AccessControlList`. Each model's Policy declares what
   a create or update may write (`writable`, `association ..., writable:`)
-  and sets or checks per record (`assign`, `filter`). `include StandardAPI`
-  includes `StandardAPI::Controller` alone, and an
+  and sets or checks per record (`assign`, `before_write`).
+  `include StandardAPI` includes `StandardAPI::Controller` alone, and an
   `include StandardAPI::AccessControlList` raises `NameError`: delete it.
   Files in `app/controllers/acl` and `ACL` modules nested in controllers are
   no longer loaded or included, so their methods, ie. a `filter`, aren't
@@ -294,9 +294,9 @@ An ACL `filter` that only sets attributes on the server can be replaced with
       assign :author_id, on: :create, with: -> { current_user.id }
     end
 
-Any other ACL `filter` can move into the Policy as a `filter`. It's given the
-params already permitted and assigned, and changes them in place rather than
-returning them; `record` is the record being written and `on:` replaces
+Any other ACL `filter` can move into the Policy as a `before_write`. It's
+given the params already permitted and assigned, and changes them in place
+rather than returning them; `record` is the record being written and `on:` replaces
 checking `record.persisted?`:
 
     # Before, in ChartACL
@@ -311,12 +311,12 @@ checking `record.persisted?`:
 
     # After
     class ChartPolicy < StandardAPI::Policy
-      filter do |params|
+      before_write do |params|
         if (record&.global? || params[:global]) && !admin?
           raise StandardAPI::UnpermittedParameters.new([{ chart: ['global'] }])
         end
       end
-      filter(on: :update) { |params| params.delete(:roles) if !admin? }
+      before_write(on: :update) { |params| params.delete(:roles) if !admin? }
     end
 
 `StandardAPI::AccessControlList` has been removed, so once every ACL method
@@ -358,7 +358,7 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
   what a record renders: `attributes`, `attribute?`, `includes`, `include?`,
   `association_policy`, `orderable`, `required_orders`, `filterable`,
   `writable_attributes`, `writable_associations`, `writable_policy`,
-  `assigned_attributes`, `assigned_attribute_names`, `filter_params`,
+  `assigned_attributes`, `assigned_attribute_names`, `run_before_writes`,
   `value`, `hidden?` and `errors`.
   `application/_record` and custom partials are built on it.
 - A controller can nest a subclass of `StandardAPI::Policy`
@@ -394,12 +394,12 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
   Policy for the record being written. It applies to nested records too, and
   `schema/write.json` leaves it out. A name the model can't set, or an
   `attr_readonly` one not `on: :create`, raises `ArgumentError`.
-  `filter { |params| ... }`, or `filter :method`, adjusts or rejects the
-  permitted params of a create or update, or only one with `on:`, after the
-  assigns, in place of an ACL `filter`. Filters run on the Policy for the
+  `before_write { |params| ... }`, or `before_write :method`, adjusts or
+  rejects the permitted params of a create or update, or only one with `on:`,
+  after the assigns, in place of an ACL `filter`. They run on the Policy for the
   record being written, in declaration order, inherited ones first, and for
   nested records with their own Policy or `writable: { policy: }`'s;
-  `record_policy(record).filter_params(params)` runs them.
+  `record_policy(record).run_before_writes(params)` runs them.
   `attributes` and `associations` take the same options as `attribute` and
   `association`.
   `attribute ..., value:` renders a computed value in place of the record's;

@@ -279,11 +279,11 @@ module StandardAPI
     # sent is dropped, and reported as strong parameters report an
     # unpermitted parameter (+action_on_unpermitted_parameters+). What it
     # assigns (Policy::Record#assigned_attributes) overrides the params, and
-    # then its filters run on them (Policy::Record#filter_params).
+    # then its before_writes run on them (Policy::Record#run_before_writes).
     def filter_model_params(resource, model_params, allow_id: nil, policy: nil)
       write_policy = record_policy(resource, policy)
       if !model_params
-        params = write_policy.filter_params(ActionController::Parameters.new(write_policy.assigned_attributes))
+        params = write_policy.run_before_writes(ActionController::Parameters.new(write_policy.assigned_attributes))
         # The server set all of it, so it's permitted
         return params.empty? ? params : params.permit!
       end
@@ -352,7 +352,7 @@ module StandardAPI
       permitted_params.permit!
 
       write_policy.assigned_attributes.each { |name, value| permitted_params[name] = value }
-      write_policy.filter_params(permitted_params)
+      write_policy.run_before_writes(permitted_params)
     end
 
     # Whether +value+, a param, is what an attribute of +kind+ takes

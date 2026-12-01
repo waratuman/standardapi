@@ -59,8 +59,8 @@ inherited controllers an exposed API.
 What's shown, what can be written, included (relationships in the response),
 ordered by and filtered on is up to the model's Policy (see
 [Policies](#policies)). A create or update may only set what the Policy makes
-`writable`, and its `assign` and `filter` set or check params per record (see
-[Writes](#writes)).
+`writable`, and its `assign` and `before_write` set or check params per
+record (see [Writes](#writes)).
 
 ##### Custom partials
 
@@ -347,7 +347,7 @@ run like an attribute's, for the record being written, or nil for a model, so
 
 One that fails leaves it unpermitted, as if it weren't writable, so it's
 dropped, or raises per `action_on_unpermitted_parameters`. To reject a write
-with a 400 whatever that's set to, raise in a `filter`.
+with a 400 whatever that's set to, raise in a `before_write`.
 
 `writable` on its own permits names without declaring them, so they aren't
 rendered: a password, or an `attr_accessor`. It takes `on:`, `if:` and
@@ -374,32 +374,31 @@ policy: }`'s, assigns. `remove` takes one back, and
 value. Assigning a name the model can't set, or an `attr_readonly` one
 other than `on: :create`, raises `ArgumentError` when first used.
 
-`filter` adjusts or rejects what a create or update sets, once it's been
+`before_write` adjusts or rejects what a create or update sets, once it's been
 permitted and assigned:
 
     class ChartPolicy < StandardAPI::Policy
-      filter do |params|
+      before_write do |params|
         if (record&.global? || params[:global]) && !admin?
           raise StandardAPI::UnpermittedParameters.new([{ chart: ['global'] }])
         end
       end
-      filter :limit_roles, on: :update   # a method of the Policy, given the params
+      before_write :limit_roles, on: :update   # a Policy method, given the params
 
       private
 
       def limit_roles(params) = params.delete(:roles) if !admin?
     end
 
-A filter is a block, or a Symbol naming a method or a Proc, run on the Policy
-like a condition, with `record` the record being created or updated. It's
-given the permitted params, an `ActionController::Parameters`, after what's
-`assign`ed is set, so it sees those values, and it may change them in place
-or raise; `StandardAPI::UnpermittedParameters` responds with a 400. `on:`
-works as for `assign`. Filters run in the order they're declared, inherited
-ones first, and one declared in an `attributes_for` block runs for the
-records of its key. A nested record runs its own Policy's, or `writable: {
-policy: }`'s, filters. `record_policy(record).filter_params(params)` runs
-them.
+A `before_write` is a block, or a Symbol naming a method or a Proc, run on
+the Policy like a condition, with `record` the record being created or
+updated. It's given the permitted params, an `ActionController::Parameters`,
+after what's `assign`ed is set, so it sees those values, and it may change
+them in place or raise; `StandardAPI::UnpermittedParameters` responds with a
+400. `on:` works as for `assign`. They run in the order they're declared,
+inherited ones first, and one declared in an `attributes_for` block runs for
+the records of its key. A nested record runs its own Policy's, or `writable:
+{ policy: }`'s. `record_policy(record).run_before_writes(params)` runs them.
 
 An association is written through nested attributes:
 
@@ -824,7 +823,7 @@ tests for each of its routed actions, which follow the model's Policy:
   and doesn't `assign` (`create_attributes(record)` and
   `update_attributes(record, was)`, `was` being the record before the
   update). They don't check what isn't writable was left alone, as a
-  `filter` or a callback of the model may well set it.
+  `before_write` or a callback of the model may well set it.
 - `orders`, `required_orders` and `where_permitted?(where)` are what the
   Policy permits the requests the test makes: they ask the controller of the
   last request, if it was to this controller, and otherwise make a GET to
