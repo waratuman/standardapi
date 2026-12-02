@@ -111,4 +111,46 @@ class PolicyRecordTest < ActiveSupport::TestCase
     end
   end
 
+  test 'a public method the Policy adds is called with the record as its record' do
+    account = create(:account)
+    policy = Class.new(AccountPolicy) do
+      def named?(prefix = nil, suffix: nil)
+        record ? [prefix, record.name, suffix].compact.join : :model
+      end
+    end
+
+    with_account_policy(policy) do
+      record_policy = controller.record_policy(account)
+      assert record_policy.respond_to?(:named?)
+      assert_equal account.name, record_policy.named?
+      assert_equal "a#{account.name}z", record_policy.named?('a', suffix: 'z')
+      assert_equal :model, controller.record_policy(Account).named?
+      assert_nil record_policy.policy.instance_variable_get(:@record)
+    end
+  end
+
+  test "private methods, StandardAPI::Policy's and its own aren't forwarded" do
+    account = create(:account)
+    policy = Class.new(AccountPolicy) do
+      def errors = :policy
+
+      private
+
+      def secret? = true
+    end
+
+    with_account_policy(policy) do
+      record_policy = controller.record_policy(account)
+      assert_equal({}, record_policy.errors)
+      assert_not record_policy.respond_to?(:secret?)
+      assert_raises(NoMethodError) { record_policy.secret? }
+      assert_raises(NoMethodError) { record_policy.permitted_orders }
+    end
+  end
+
+  test 'nothing is forwarded without a Policy' do
+    controller.stubs(:model_policy).returns(nil)
+    assert_raises(NoMethodError) { controller.record_policy(Account).named? }
+  end
+
 end

@@ -905,6 +905,22 @@ module StandardAPI
       given
     end
 
+    # Call +name+, a public method its class adds, with +record+ as its record,
+    # as a declaration's block is. Policy::Record forwards to it.
+    def call_for(record, name, *args, **kwargs, &block)
+      if !forwardable?(name)
+        raise NoMethodError.new("#{self.class.name || 'the Policy'} doesn't add a public method #{name}", name)
+      end
+
+      with_record(record) { public_send(name, *args, **kwargs, &block) }
+    end
+
+    # Whether +name+ is a public method its class adds, StandardAPI::Policy's
+    # own and Object's aside
+    def forwardable?(name)
+      self.class.public_method_defined?(name) && !StandardAPI::Policy.public_method_defined?(name)
+    end
+
     private
 
     # The record a condition or attributes_for key is being run for, or nil for
@@ -1101,8 +1117,14 @@ module StandardAPI
     end
 
     def resolve(callable, record, *args)
+      with_record(record) do
+        callable.is_a?(Proc) ? instance_exec(*args, &callable) : send(callable, *args)
+      end
+    end
+
+    def with_record(record)
       previous, @record = @record, record
-      callable.is_a?(Proc) ? instance_exec(*args, &callable) : send(callable, *args)
+      yield
     ensure
       @record = previous
     end
