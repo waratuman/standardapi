@@ -905,16 +905,13 @@ module StandardAPI
       given
     end
 
-    # Call its public method +name+ with +record+ as its record, as a
-    # declaration's block is. Policy::Record forwards to it.
-    def call_for(record, name, *args, **kwargs, &block)
-      with_record(record) { public_send(name, *args, **kwargs, &block) }
-    end
-
-    # Whether +name+ is a public method its class adds, StandardAPI::Policy's
-    # own and Object's aside
-    def forwardable?(name)
-      self.class.public_method_defined?(name) && !StandardAPI::Policy.public_method_defined?(name)
+    # Run the block with +record+ as its record, as a declaration's block is.
+    # Policy::Record calls the Policy's own methods in it.
+    def with_record(record)
+      previous, @record = @record, record
+      yield
+    ensure
+      @record = previous
     end
 
     private
@@ -1116,13 +1113,6 @@ module StandardAPI
       with_record(record) do
         callable.is_a?(Proc) ? instance_exec(*args, &callable) : send(callable, *args)
       end
-    end
-
-    def with_record(record)
-      previous, @record = @record, record
-      yield
-    ensure
-      @record = previous
     end
 
   end

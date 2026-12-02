@@ -169,16 +169,25 @@ module StandardAPI
         errors.reject { |key, _| hidden?(key.to_s.split('.').first) }
       end
 
-      # A public method its Policy's class adds (Policy#forwardable?) is called
-      # with the record as its +record+ (Policy#call_for), so
+      # A public method its Policy's class adds is called with the record as
+      # its +record+ (Policy#with_record), so
       # <tt>record_policy(photo).watermarked?</tt> calls the Policy's
       # +watermarked?+ for +photo+. Its own methods, ie. +errors+, win.
-      def method_missing(name, ...)
-        policy&.forwardable?(name) ? policy.call_for(record, name, ...) : super
+      def method_missing(name, *args, **kwargs, &block)
+        return super if !forwards?(name)
+
+        policy.with_record(record) { policy.public_send(name, *args, **kwargs, &block) }
       end
 
       def respond_to_missing?(name, include_private = false)
-        !!policy&.forwardable?(name) || super
+        forwards?(name) || super
+      end
+
+      private
+
+      # StandardAPI::Policy's own methods, and Object's, aren't forwarded
+      def forwards?(name)
+        !!policy && policy.class.public_method_defined?(name) && !StandardAPI::Policy.public_method_defined?(name)
       end
 
     end
