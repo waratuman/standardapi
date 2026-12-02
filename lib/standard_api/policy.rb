@@ -49,7 +49,7 @@ module StandardAPI
       COMPUTED_OPTIONS = [:policy, :policies, :types, :params, :autoinclude].freeze
       WRITABLE_OPTIONS = [:on, :permit, :policy, :if, :unless].freeze
       ASSIGN_OPTIONS = [:on, :with].freeze
-      FILTER_OPTIONS = [:on].freeze
+      BEFORE_WRITE_OPTIONS = [:on].freeze
 
       # +writable+, as standalone +writable+ takes it, as { on:, permit:,
       # policy:, if:, unless: }, or nil when it's false. +permit+ is for an
@@ -133,20 +133,20 @@ module StandardAPI
         options.freeze
       end
 
-      # A +filter+ of +method+, a Symbol or Proc, or +block+, with
+      # A +before_write+ of +method+, a Symbol or Proc, or +block+, with
       # +options+, as { with:, on: }. Raises ArgumentError if it's invalid.
-      def self.filter_options(method, block, options)
+      def self.before_write_options(method, block, options)
         if !method.nil? && block
-          raise ArgumentError, 'filter takes a Symbol or a Proc, or a block, not both'
+          raise ArgumentError, 'before_write takes a Symbol or a Proc, or a block, not both'
         end
         method ||= block
         if !method.is_a?(Symbol) && !method.is_a?(Proc)
-          raise ArgumentError, 'filter needs a Symbol, a Proc or a block'
+          raise ArgumentError, 'before_write needs a Symbol, a Proc or a block'
         end
-        unknown = options.keys - FILTER_OPTIONS
-        raise ArgumentError, "unknown filter options: #{unknown.join(', ')}" if !unknown.empty?
+        unknown = options.keys - BEFORE_WRITE_OPTIONS
+        raise ArgumentError, "unknown before_write options: #{unknown.join(', ')}" if !unknown.empty?
         if ![nil, :create, :update].include?(options[:on])
-          raise ArgumentError, 'a filter can only be on: :create or :update'
+          raise ArgumentError, 'before_write can only be on: :create or :update'
         end
 
         { with: method, on: options[:on] }.freeze
@@ -180,11 +180,11 @@ module StandardAPI
       # +filterable_conditions+ those of a standalone +filterable+,
       # +writable_attributes+ what's declared +writable+, as name =>
       # { on:, permit: }, +assigned_attributes+ what's declared with
-      # +assign+, as name => { on:, with: }, and +filters+ each +filter+, as
+      # +assign+, as name => { on:, with: }, and +before_writes+ each +before_write+, as
       # { with:, on: }, in order
       attr_reader :conditions, :association_options, :association_conditions, :values, :orderable,
         :required, :filterable_operators, :filterable_conditions, :writable_attributes,
-        :assigned_attributes, :filters
+        :assigned_attributes, :before_writes
 
       def initialize
         @changes = {}
@@ -198,7 +198,7 @@ module StandardAPI
         @filterable_conditions = {}
         @writable_attributes = {}
         @assigned_attributes = {}
-        @filters = []
+        @before_writes = []
       end
 
       # Declare the attribute +name+, changing it with +options+, or add it
@@ -386,9 +386,9 @@ module StandardAPI
       # Adjust or reject the permitted params of a create or update with
       # +method+, a Symbol or a Proc, or the block, after what's +assign+ed is
       # set. +on+ is +:create+ or +:update+ to run it only on one; a new
-      # record is a create. Filters run in the order they're declared.
-      def filter(method = nil, **options, &block)
-        @filters << Builder.filter_options(method, block, options)
+      # record is a create. They run in the order they're declared.
+      def before_write(method = nil, **options, &block)
+        @before_writes << Builder.before_write_options(method, block, options)
         self
       end
 
@@ -555,19 +555,19 @@ module StandardAPI
         add_step { assign(*names, **options) }
       end
 
-      # See Builder#filter. It runs like a condition, for the record being
+      # See Builder#before_write. It runs like a condition, for the record being
       # written, and is given its permitted params, an
       # ActionController::Parameters it may change in place, or raise for,
       # ie. StandardAPI::UnpermittedParameters. It doesn't change what
       # renders either.
       #
-      #   filter do |params|
+      #   before_write do |params|
       #     params.delete(:caption) if record&.locked?
       #   end
-      #   filter :limit_roles, on: :update
-      def filter(method = nil, **options, &block)
-        Builder.filter_options(method, block, options)
-        add_step { filter(method, **options, &block) }
+      #   before_write :limit_roles, on: :update
+      def before_write(method = nil, **options, &block)
+        Builder.before_write_options(method, block, options)
+        add_step { before_write(method, **options, &block) }
       end
 
       def remove(*names)
@@ -579,7 +579,7 @@ module StandardAPI
       # them: the block runs on the Policy instance once a request per key, is
       # given the key, and declares with +attribute+, +attributes+,
       # +association+, +associations+, +computed+, +filterable+, +required_orders+,
-      # +writable+, +assign+, +filter+ and +remove+.
+      # +writable+, +assign+, +before_write+ and +remove+.
       # +record+ raises in the block, as the result is shared between records.
       def attributes_for(key, &block)
         raise ArgumentError, 'attributes_for needs a block' if !block
@@ -864,13 +864,13 @@ module StandardAPI
       assigned_for(record).keys
     end
 
-    # Run what's declared with +filter+ on that action for +record+, a model
+    # Run what's declared with +before_write+ on that action for +record+, a model
     # (nil) being a create, on +params+, its permitted params, in order.
     # Returns +params+, which they may have changed.
-    def filter_params(record, params)
+    def run_before_writes(record, params)
       on = action_for(record)
-      builder_for(record).filters.each do |filter|
-        resolve(filter[:with], record, params) if !filter[:on] || filter[:on] == on
+      builder_for(record).before_writes.each do |before_write|
+        resolve(before_write[:with], record, params) if !before_write[:on] || before_write[:on] == on
       end
       params
     end
@@ -959,8 +959,8 @@ module StandardAPI
       declarations.assign(*names, **options)
     end
 
-    def filter(method = nil, **options, &block)
-      declarations.filter(method, **options, &block)
+    def before_write(method = nil, **options, &block)
+      declarations.before_write(method, **options, &block)
     end
 
     def remove(*names)
