@@ -119,12 +119,12 @@ class WriteSchemaTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test 'Controller#write_schema.json a json column writable with permit: is what it permits, not null' do
+  test 'Controller#write_schema.json a json column writable with permit: is what it permits, or null' do
     with_camera_policy(proc { attribute :metadata, writable: { permit: [] } }) do
-      assert_equal({ 'type' => 'array' }, camera_schema.dig('properties', 'metadata'))
+      assert_equal({ 'type' => ['array', 'null'] }, camera_schema.dig('properties', 'metadata'))
     end
     with_camera_policy(proc { attribute :metadata, writable: { permit: {} } }) do
-      assert_equal({ 'type' => 'object' }, camera_schema.dig('properties', 'metadata'))
+      assert_equal({ 'type' => ['object', 'null'] }, camera_schema.dig('properties', 'metadata'))
     end
     with_camera_policy(proc { attribute :metadata, writable: [:a] }) do
       assert_equal({}, camera_schema.dig('properties', 'metadata'))

@@ -86,8 +86,14 @@ class PolicyWritableParamsTest < ActionDispatch::IntegrationTest
     assert_equal({ 'make' => ['a', 'b'] }, filtered(proc { writable :make, permit: [] }, make: ['a', 'b']))
     assert_equal({}, filtered(proc { writable :make, permit: [] }, make: 'a'))
     assert_equal({ 'metadata' => { 'a' => { 'b' => 1 } } }, filtered(proc { writable :metadata, permit: {} }, metadata: { a: { b: 1 } }))
-    # As strong parameters do, a permit drops null
-    assert_equal({}, filtered(proc { attribute :metadata, writable: [:a] }, metadata: nil))
+  end
+
+  test 'a permit takes null, which strong parameters would drop' do
+    assert_equal({ 'metadata' => nil }, filtered(proc { attribute :metadata, writable: [:a] }, metadata: nil))
+    assert_equal({ 'metadata' => nil }, filtered(proc { writable :metadata, permit: {} }, metadata: nil))
+    assert_equal({ 'make' => nil }, filtered(proc { writable :make, permit: [] }, make: nil))
+    # Not sent isn't null
+    assert_not filtered(proc { attribute :metadata, writable: [:a] }, make: 'Leica').key?('metadata')
   end
 
   test 'on: :create or :update keeps it only on one, a new record being a create' do
