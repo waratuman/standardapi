@@ -112,6 +112,23 @@ the `policy` local.
   or an attribute the Policy adds.
 - `errors` are the record's validation errors, less those on what it hides.
 
+A public method the Policy adds is called through it with the record as
+`record`, as a declaration's block is, so a helper the Policy's conditions use
+can be asked of a record too:
+
+    class PhotoPolicy < StandardAPI::Policy
+      attribute :exif, unless: -> { watermarked? }
+
+      def watermarked?
+        record&.watermark.present?
+      end
+    end
+
+    record_policy(photo).watermarked?
+
+Methods `StandardAPI::Policy` defines, and its own, ie. `errors`, aren't
+forwarded, and nor are private ones.
+
 `application/_record` is built on it, and
 `test/standard_api/test_app/views/photos/_photo.json.jbuilder` is a complete
 worked example of a custom partial.

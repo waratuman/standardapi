@@ -361,7 +361,9 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
   `writable_attributes`, `writable_associations`, `writable_policy`,
   `assigned_attributes`, `assigned_attribute_names`, `run_before_writes`,
   `value`, `hidden?` and `errors`.
-  `application/_record` and custom partials are built on it.
+  `application/_record` and custom partials are built on it. A public method
+  the Policy's class adds is forwarded to the Policy with the record as its
+  `record` (`Policy#with_record`), so `record_policy(photo).watermarked?` works.
 - A controller can nest a subclass of `StandardAPI::Policy`
   (`PhotosController::Policy`), found by `StandardAPI::Policies`
   (`StandardAPI::Controller` includes it), to declare its model's attribute definitions. Like strong parameters only

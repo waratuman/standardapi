@@ -905,6 +905,15 @@ module StandardAPI
       given
     end
 
+    # Run the block with +record+ as its record, as a declaration's block is.
+    # Policy::Record calls the Policy's own methods in it.
+    def with_record(record)
+      previous, @record = @record, record
+      yield
+    ensure
+      @record = previous
+    end
+
     private
 
     # The record a condition or attributes_for key is being run for, or nil for
@@ -1101,10 +1110,9 @@ module StandardAPI
     end
 
     def resolve(callable, record, *args)
-      previous, @record = @record, record
-      callable.is_a?(Proc) ? instance_exec(*args, &callable) : send(callable, *args)
-    ensure
-      @record = previous
+      with_record(record) do
+        callable.is_a?(Proc) ? instance_exec(*args, &callable) : send(callable, *args)
+      end
     end
 
   end
