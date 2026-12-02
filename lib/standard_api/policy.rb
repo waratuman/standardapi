@@ -905,13 +905,9 @@ module StandardAPI
       given
     end
 
-    # Call +name+, a public method its class adds, with +record+ as its record,
-    # as a declaration's block is. Policy::Record forwards to it.
+    # Call its public method +name+ with +record+ as its record, as a
+    # declaration's block is. Policy::Record forwards to it.
     def call_for(record, name, *args, **kwargs, &block)
-      if !forwardable?(name)
-        raise NoMethodError.new("#{self.class.name || 'the Policy'} doesn't add a public method #{name}", name)
-      end
-
       with_record(record) { public_send(name, *args, **kwargs, &block) }
     end
 
