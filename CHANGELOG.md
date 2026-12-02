@@ -79,7 +79,8 @@
   sent to a string column, is dropped and reported as strong parameters
   report an unpermitted parameter (`action_on_unpermitted_parameters`). A
   strong parameters permit takes the place of what the column takes, and is
-  applied with strong parameters.
+  applied with strong parameters, though it takes `null`, which strong
+  parameters drop.
   `Controller#model_attributes` is removed, and a `<model>_attributes`
   controller method isn't used.
 - Remove ACL `nested`. What a create or update may write through nested

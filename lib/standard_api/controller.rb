@@ -293,7 +293,10 @@ module StandardAPI
       writable = { 'id' => { kind: :scalar } }.merge(writable) if allow_id
       permitted_params = ActionController::Parameters.new
       writable.each do |name, takes|
-        if takes[:kind] == :permit
+        if takes[:kind] == :permit && model_params.has_key?(name) && model_params[name].nil?
+          # null clears it, as for any other column; strong parameters drop it
+          permitted_params[name] = nil
+        elsif takes[:kind] == :permit
           # Strong parameters apply the shape it's declared with
           permitted_params.merge!(model_params.slice(name).permit(name => takes[:permit]))
         else

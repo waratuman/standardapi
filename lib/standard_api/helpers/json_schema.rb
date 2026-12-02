@@ -484,9 +484,8 @@ module StandardAPI
           {}
         end
         schema = { 'type' => 'array', 'items' => schema } if definition[:array]
-        # Only a NOT NULL column can't be null, and a permit drops null, as
-        # strong parameters do
-        schema = json_schema_nullable(schema) if definition[:null] != false && !(json && takes[:kind] == :permit)
+        # Only a NOT NULL column can't be null
+        schema = json_schema_nullable(schema) if definition[:null] != false
 
         # For an array these describe the array, not its items
         schema['readOnly'] = true if definition[:read_only] && !permitted

@@ -312,8 +312,9 @@ any JSON value nested to any depth, as `schema/write.json` describes it. A
 value of another shape, ie. an object sent to a string column or an array sent
 to a json column, is dropped. A strong parameters permit, as an Array, takes
 its place, and is applied with strong parameters, ie.
-`writable: { permit: [] }` for a json column that holds an array. As strong
-parameters do, a permit drops `null`. `on: :create` or `on: :update` permits
+`writable: { permit: [] }` for a json column that holds an array. It also
+takes `null`, which strong parameters would drop, so a permitted column can be
+cleared. `on: :create` or `on: :update` permits
 it only on one; a model, ie. for the schema, is a create.
 
 What's dropped is reported as strong parameters report an unpermitted
