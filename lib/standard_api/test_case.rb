@@ -121,6 +121,12 @@ module StandardAPI::TestCase
     false
   end
 
+  # The columns #calculate may aggregate: those the Policy makes filterable
+  def calculable_columns
+    filterable = request_controller.record_policy(model).filterable
+    model.columns.select { |column| filterable.has_key?(column.name) }
+  end
+
   def resource_limit
     controller_class.new.send(:resource_limit)
   end
