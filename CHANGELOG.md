@@ -90,6 +90,14 @@
   own model's Policy, or the one `writable: { policy: }` gives. An
   association that renders with `policy:` has to say which Policy writes it
   with `writable: { policy: }`, or raises `ArgumentError`.
+- A writable collection's ids, ie. `photo_ids`, are found through
+  `mask_for`, so an id it hides raises `ActiveRecord::RecordNotFound` rather
+  than moving that record in, and each record is written with its Policy as
+  if sent with only its `id`. They take an array of ids or `null`; anything
+  else is dropped. A `before_write` sees the records under the association's
+  name, ie. `photos`, not `photo_ids`. Only a belongs_to's foreign key is
+  taken: a has_many's or has_one's, ie. `property_id` sent to a Property,
+  is dropped, where before it was assigned to the parent.
 - `read_only` is true for an attribute the Policy doesn't make `writable`.
   Before, a model without ACL `attributes` had every attribute not
   `attr_readonly` described as writable, though none could be written.

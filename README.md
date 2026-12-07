@@ -428,9 +428,12 @@ An association is written through nested attributes:
 
 A create or update may then send the associated records' attributes, which
 creates a record without an `id` and updates the one with it; only their
-`id`s, as `[{ id: 1 }]` or `photo_ids`; or the foreign key, ie.
+`id`s, as `[{ id: 1 }]` or `photo_ids`; or a belongs_to's foreign key, ie.
 `landlord_id`. What can be set of an associated record is what its own model's
-Policy makes writable. `on:` works as for an attribute;
+Policy makes writable. `photo_ids`, an array of ids or `null` to empty it,
+finds the photos as an index finds them, through `mask_for`, so an id it
+hides raises `ActiveRecord::RecordNotFound`, and writes each as a photo sent
+with only its `id`, with its Policy's `assign`s and `before_write`s. `on:` works as for an attribute;
 `permit:` doesn't, as what an associated record takes is up to its Policy.
 
 `writable: { policy: }` writes the associated records with another Policy

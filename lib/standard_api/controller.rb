@@ -314,8 +314,11 @@ module StandardAPI
         association = resource.association(relation.to_sym)
         attributes_key = association.reflection.name.to_s
         nested_policy = write_policy.writable_policy(relation)
-        nested_keys << attributes_key << "#{association.reflection.name.to_s.singularize}_ids"
-        nested_keys.concat(Array(association.reflection.foreign_key).map(&:to_s))
+        ids_key = "#{association.reflection.name.to_s.singularize}_ids"
+        nested_keys << attributes_key
+        nested_keys << ids_key if association.collection?
+        # Only a belongs_to's foreign key is the record's own column
+        nested_keys.concat(Array(association.reflection.foreign_key).map(&:to_s)) if association.reflection.belongs_to?
         nested_keys << association.reflection.foreign_type.to_s if association.reflection.polymorphic?
         if model_params.has_key?(attributes_key)
           if model_params[attributes_key].nil?
@@ -338,9 +341,13 @@ module StandardAPI
               nested_record
             end
           end
-        elsif association.collection? && model_params.has_key?("#{association.reflection.name.to_s.singularize}_ids")
-          permitted_params["#{association.reflection.name.to_s.singularize}_ids"] = model_params["#{association.reflection.name.to_s.singularize}_ids"]
-        elsif model_params.has_key?(association.reflection.foreign_key)
+        elsif association.collection? && model_params.has_key?(ids_key)
+          if writable_param?(:array, model_params[ids_key])
+            permitted_params[attributes_key] = collection_records(association, model_params[ids_key], nested_policy)
+          else
+            nested_keys.delete(ids_key)
+          end
+        elsif association.reflection.belongs_to? && model_params.has_key?(association.reflection.foreign_key)
           permitted_params[association.reflection.foreign_key] = model_params[association.reflection.foreign_key]
           permitted_params[association.reflection.foreign_type] = model_params[association.reflection.foreign_type] if association.reflection.polymorphic?
         end
@@ -356,6 +363,19 @@ module StandardAPI
 
       write_policy.assigned_attributes.each { |name, value| permitted_params[name] = value }
       write_policy.run_before_writes(permitted_params)
+    end
+
+    # The records of +association+, a collection, with +ids+ (ie. sent as
+    # photo_ids). They're found through #mask, as #resources finds records,
+    # so an id it hides raises ActiveRecord::RecordNotFound, and each is
+    # written as a nested record sent with only its id, with +policy+.
+    # Rails' own photo_ids= would find them unscoped.
+    def collection_records(association, ids, policy)
+      klass = association.klass
+      records = klass.filter(mask[klass.table_name.to_sym]).find(Array(ids))
+      records.each do |record|
+        record.assign_attributes(filter_model_params(record, ActionController::Parameters.new('id' => record.id), allow_id: true, policy: policy))
+      end
     end
 
     # Whether +value+, a param, is what an attribute of +kind+ takes

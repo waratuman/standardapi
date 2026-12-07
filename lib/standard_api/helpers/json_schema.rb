@@ -514,7 +514,7 @@ module StandardAPI
           end
 
           schemas[association.name.to_s] = if association.collection?
-            schemas["#{association.name.to_s.singularize}_ids"] = { 'type' => 'array', 'items' => json_schema_id(association) }
+            schemas["#{association.name.to_s.singularize}_ids"] = { 'type' => ['array', 'null'], 'items' => json_schema_id(association) }
             { 'type' => ['array', 'null'], 'items' => record }
           else
             json_schema_nullable(record)
