@@ -526,6 +526,16 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
   user can from whether records came back. It now only accepts column names
   of the model, passed to `group` as columns, and rejects anything else with
   a 400.
+- The relationship routes (`add_resource`, `remove_resource` and
+  `create_resource`, ie. `POST /properties/1/photos/2`) wrote any
+  association of the model, found the record they add or remove by id
+  without the `mask`, and wrote the new record of `create_resource` with its
+  own model's Policy. The association must now be one the model's Policy
+  makes writable on update, and not polymorphic, or they respond with a 400.
+  The record is found through the `mask` of its model, so one it hides is a
+  404, as is removing one the record isn't associated with. `create_resource` writes with the association's
+  `writable: { policy: }`, or the record's own Policy, with its `assign`s and
+  `before_write`s, and renders with the association's `policy:`.
 - A nested record sent with an `id`, ie.
   `photo[comments][][id]=1` or `photo[account][id]=1`, was found with
   `find` on its model, past the controller's `mask`, so a create or update

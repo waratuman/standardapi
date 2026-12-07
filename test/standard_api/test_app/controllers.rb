@@ -14,6 +14,12 @@ class ApplicationController < ActionController::Base
     json.set! attribute, type == :binary ? value&.unpack1('H*') : value
   end
 
+  # Hides every row of the table the header names. A controller
+  # built without a request has no header.
+  def mask_for(table_name)
+    { id: -1 } if request&.headers&.[]('X-Hide-Table') == table_name.to_s
+  end
+
 end
 
 class PropertiesController < ApplicationController
