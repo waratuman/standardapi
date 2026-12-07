@@ -550,12 +550,16 @@ module StandardAPI
 
     # The +group_by+ param as columns of the controller's model, which
     # #resources groups by and #calculate selects. Only column names are
-    # accepted; a String passed to +group+ would be used as raw SQL.
+    # accepted; a String passed to +group+ would be used as raw SQL. Each
+    # must be one the Policy makes filterable: grouping and counting shows
+    # no more than filtering on each value and counting does.
     def group_by
       return @group_by if defined?(@group_by)
 
+      model = self.class.model
+      filterable = record_policy(model).filterable
       @group_by = Array.wrap(params[:group_by]).map do |name|
-        if !name.is_a?(String) || !self.class.model.columns_hash.has_key?(name)
+        if !name.is_a?(String) || !model.columns_hash.has_key?(name) || !filterable.has_key?(name)
           raise StandardAPI::UnpermittedParameters.new(["group_by"])
         end
 
@@ -604,47 +608,86 @@ module StandardAPI
       end
     end
 
-    # Used in #calculate
-    # [{ count: :id }]
-    # [{ count: '*' }]
-    # [{ count: '*', maximum: :id, minimum: :id }]
-    # [{ count: '*' }, { maximum: :id }, { minimum: :id }]
-    # TODO: Sanitize (normalize_select_params(params[:select], model))
+    CALCULATE_FUNCTIONS = %w(minimum maximum average sum count).freeze
+
+    # The +select+ param of #calculate, ie.
+    #
+    #   [{ count: '*' }]
+    #   [{ count: '*', maximum: 'id' }, { sum: { distinct: 'size' } }]
+    #   [{ sum: 'accounts.photos_count' }] # with join: 'accounts'
+    #
+    # A column is aggregated only if the Policy makes it filterable, as range
+    # filters and counts already disclose its values. "association.column"
+    # needs the association filterable and joined by +join+, and the column
+    # filterable in the associated model's Policy. Anything else raises
+    # StandardAPI::UnpermittedParameters.
     def calculate_selects
       return @selects if defined?(@selects)
 
-      functions = ['minimum', 'maximum', 'average', 'sum', 'count']
-      @selects = []
-      @selects.concat(group_by)
-      Array(params[:select]).each do |select|
-        select.each do |func, value|
-          distinct = false
+      selects = params[:select]
+      selects = [selects] if !selects.is_a?(Array)
 
-          column = case value
-          when ActionController::Parameters
-            # TODO: Add support for other aggregate expressions
-            # https://www.postgresql.org/docs/current/sql-expressions.html#SYNTAX-AGGREGATES
-            distinct = !value[:distinct].nil?
-            value[:distinct]
+      @selects = group_by.dup
+      selects.each do |select|
+        next if select.nil?
+        raise StandardAPI::UnpermittedParameters.new(['select']) if !select.is_a?(ActionController::Parameters)
+
+        select.each_pair do |func, value|
+          func = func.to_s
+          raise StandardAPI::UnpermittedParameters.new(["select[#{func}]"]) if !CALCULATE_FUNCTIONS.include?(func)
+
+          distinct = value.is_a?(ActionController::Parameters)
+          column = distinct && value.keys == ['distinct'] ? value[:distinct] : value
+          raise StandardAPI::UnpermittedParameters.new(["select[#{func}]"]) if !column.is_a?(String)
+
+          attribute = if column == '*' && func == 'count' && !distinct
+            Arel.star
           else
-            value
+            calculate_attribute(column) || raise(StandardAPI::UnpermittedParameters.new(["select[#{func}]"]))
           end
 
-          if (parts = column.split(".")).length > 1
-            @model = parts[0].singularize.camelize.constantize
-            column = parts[1]
-          end
-
-          if functions.include?(func.to_s.downcase)
-            attribute = column == '*' ? Arel.star : (defined?(@model) ? @model : model).arel_table[column.to_sym]
-            node = attribute.send(func)
-            node.distinct = distinct
-            @selects << node
-          end
+          node = attribute.send(func)
+          node.distinct = distinct
+          @selects << node
         end
       end
 
       @selects
+    end
+
+    # The Arel attribute for +column+ of a #calculate select, or nil if the
+    # Policies don't permit it
+    def calculate_attribute(column)
+      model = self.class.model
+      parts = column.split('.', -1)
+
+      if parts.length == 2
+        association = calculate_join(parts[0])
+        return if !association
+
+        model = association.klass
+      elsif parts.length != 1
+        return
+      end
+
+      name = parts.last
+      return if !model.columns_hash.has_key?(name) || !record_policy(model).filterable.has_key?(name)
+
+      model.arel_table[name]
+    end
+
+    # The association +name+ if its Policy makes it filterable and +join+
+    # joins it under its own table name, so "table.column" refers to it
+    def calculate_join(name)
+      model = self.class.model
+      return if params[:join] != name || !record_policy(model).filterable.has_key?(name)
+
+      association = model.reflect_on_association(name)
+      return if !association || association.polymorphic?
+
+      # A table joined twice is aliased, so its name would be ambiguous
+      tables = [model.table_name] + association.chain.map(&:table_name)
+      association if tables.uniq.size == tables.size
     end
 
   end
