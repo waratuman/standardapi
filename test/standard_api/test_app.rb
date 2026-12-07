@@ -85,7 +85,7 @@ require 'standard_api/test_app/models'
     associations :photos, :landlord, :document, :accounts
     computed :english_name
     associations :landlord, :accounts, filterable: true
-    associations :photos, :accounts, writable: true
+    associations :photos, :accounts, :landlord, :document, writable: true
     attributes :name, :aliases, :description, :constructed, :size, :active, :numericality, writable: true
   },
   Reference => -> { association :subject, types: ['Property'] },

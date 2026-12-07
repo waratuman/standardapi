@@ -731,6 +731,32 @@ The only change on calculate routes is the `selects` paramater contains the func
 [{ maximum: :id }, { maximum: :count }]                 SELECT MAXIMUM(id), MAXIMUM(count)
 ```
 
+## Relationship Management
+
+`standard_resources` also routes adding, removing and creating the records
+of a record's association:
+
+```
+POST    /records/:id/:relationship/:resource_id   add an existing record
+DELETE  /records/:id/:relationship/:resource_id   remove a record
+POST    /records/:id/:relationship                create a record and add it
+```
+
+ie. `POST /properties/1/photos/2` adds photo 2 to property 1. Each is a
+nested write of the association on update, so the model's Policy has to make
+it writable, ie. `association :photos, writable: true`; an association it
+doesn't, a polymorphic one, or one only writable `on: :create`, is rejected
+with a 400. The record added or removed is found through the `mask` of its
+model, so one the mask hides is a 404, and so is removing one the record
+isn't associated with.
+
+The record `POST /records/:id/:relationship` creates is sent under its
+model's key, ie. `{ photo: { format: 'jpg' } }`, and written as a nested
+record of the association is: with what the association's
+`writable: { policy: }`, or else the record's own Policy, makes writable,
+`assign`s and `before_write`s. It's rendered as an include of the
+association is, with its `policy:`.
+
 ## Schema Discovery
 
 Each resource serves three [JSON Schemas](https://json-schema.org/draft/2020-12)

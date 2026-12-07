@@ -151,14 +151,17 @@ module StandardAPI
 
     def remove_resource
       resource = resources.find(params[:id])
-      association = resource.association(params[:relationship])
+      association = writable_relationship(resource)
+      # Only a record of the collection can be removed from it
+      scope = association.collection? ? association.scope : association.klass
+      subresource = masked(association.klass, scope).find(params[:resource_id])
 
       result = case association
       when ::ActiveRecord::Associations::CollectionAssociation
-        association.delete(association.klass.find(params[:resource_id]))
+        association.delete(subresource)
       when ::ActiveRecord::Associations::SingularAssociation
-        if resource.send(params[:relationship])&.id&.to_s == params[:resource_id]
-          resource.update(params[:relationship] => nil)
+        if association.reader&.id == subresource.id
+          resource.update(association.reflection.name => nil)
         end
       end
       head result ? :no_content : :not_found
@@ -166,14 +169,14 @@ module StandardAPI
 
     def add_resource
       resource = resources.find(params[:id])
-      association = resource.association(params[:relationship])
-      subresource = association.klass.find(params[:resource_id])
+      association = writable_relationship(resource)
+      subresource = masked(association.klass).find(params[:resource_id])
 
       result = case association
       when ::ActiveRecord::Associations::CollectionAssociation
         association.concat(subresource)
       when ::ActiveRecord::Associations::SingularAssociation
-        resource.update(params[:relationship] => subresource)
+        resource.update(association.reflection.name => subresource)
       end
       head result ? :created : :bad_request
     rescue ::ActiveRecord::RecordNotUnique
@@ -184,24 +187,25 @@ module StandardAPI
 
     def create_resource
       resource = resources.find(params[:id])
-      association = resource.association(params[:relationship])
+      association = writable_relationship(resource)
+      name = association.reflection.name
+      parent_policy = record_policy(resource)
       subresource = association.klass.new
-      subresource.assign_attributes(filter_model_params(subresource, params[model_name(association.klass)]))
+      subresource.assign_attributes(filter_model_params(subresource, params[model_name(association.klass)],
+        policy: parent_policy.writable_policy(name)))
 
       result = case association
       when ::ActiveRecord::Associations::CollectionAssociation
         association.concat(subresource)
       when ::ActiveRecord::Associations::SingularAssociation
-        resource.update(params[:relationship] => subresource)
+        resource.update(name => subresource)
       end
 
       partial = model_partial(subresource)
       partial_record_name = partial.split('/').last.to_sym
-      if result
-        render partial: partial, locals: {partial_record_name => subresource}, status: :created
-      else
-        render partial: partial, locals: {partial_record_name => subresource}, status: :bad_request
-      end
+      # Rendered as an include of it would be
+      locals = { partial_record_name => subresource, policy: parent_policy.association_policy(name) }
+      render partial: partial, locals: locals, status: result ? :created : :bad_request
     end
 
     def mask
@@ -248,10 +252,38 @@ module StandardAPI
 
     def model
       if action_name&.end_with?('_resource')
-        self.class.model.reflect_on_association(params[:relationship]).klass
+        relationship.klass
       else
         self.class.model
       end
+    end
+
+    # The reflection of the association the relationship routes name. A
+    # polymorphic one has no single model to find the record in or mask.
+    def relationship
+      reflection = self.class.model.reflect_on_association(params[:relationship].to_s)
+      if !reflection || reflection.polymorphic?
+        raise StandardAPI::UnpermittedParameters.new([params[:relationship].to_s])
+      end
+
+      reflection
+    end
+
+    # The association of +resource+ the relationship routes write, which its
+    # Policy has to make writable, as for a nested write of it on update
+    def writable_relationship(resource)
+      name = relationship.name.to_s
+      if !record_policy(resource).writable_associations.include?(name)
+        raise StandardAPI::UnpermittedParameters.new([name])
+      end
+
+      resource.association(name)
+    end
+
+    # The records of +klass+ in +scope+ this request may see, as #resources
+    # masks its own
+    def masked(klass, scope = klass)
+      scope.filter(mask[klass.table_name.to_sym])
     end
 
     def models
