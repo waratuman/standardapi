@@ -518,3 +518,13 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
   user can from whether records came back. It now only accepts column names
   of the model, passed to `group` as columns, and rejects anything else with
   a 400.
+- A nested record sent with an `id`, ie.
+  `photo[comments][][id]=1` or `photo[account][id]=1`, was found with
+  `find` on its model, past the controller's `mask`, so a create or update
+  could change or attach any record of it, ie. one the requester can't see.
+  It's now found through `mask`, and one the mask hides raises
+  `ActiveRecord::RecordNotFound`, a 404. A list of records sent with only
+  their `id`s, ie. `[{ id: 1 }]`, was set as their ids without their
+  Policy, so they were attached without the `assign`s and `before_write`s
+  it would have run; it now runs them, as for a record sent with its
+  attributes.
