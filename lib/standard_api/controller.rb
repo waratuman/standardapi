@@ -318,25 +318,19 @@ module StandardAPI
         nested_keys.concat(Array(association.reflection.foreign_key).map(&:to_s))
         nested_keys << association.reflection.foreign_type.to_s if association.reflection.polymorphic?
         if model_params.has_key?(attributes_key)
-          if model_params[attributes_key].nil?
-            permitted_params[attributes_key] = nil
-          elsif model_params[attributes_key].is_a?(Array) && model_params[attributes_key].all? { |a| a.keys.map(&:to_sym) == [:id] }
-            permitted_params["#{association.reflection.name.to_s.singularize}_ids"] = model_params[attributes_key].map{|a| a['id']}
-          else
-            permitted_params[attributes_key] = if model_params[attributes_key].is_a?(Array)
-              models = association.klass.find(model_params[attributes_key].map { |i| i['id'] }.compact)
-              model_params[attributes_key].map { |i|
-                nested_record = i['id'] ? models.find { |r| r.id == i['id'] } : association.klass.new
-                i_params = filter_model_params(nested_record, i, allow_id: true, policy: nested_policy)
-                nested_record.assign_attributes(i_params)
-                nested_record
-              }
-            else
-              nested_record = model_params[attributes_key]['id'] ? association.klass.find(model_params[attributes_key]['id']) : association.klass.new
-              i_params = filter_model_params(nested_record, model_params[attributes_key], allow_id: true, policy: nested_policy)
-              nested_record.assign_attributes(i_params)
-              nested_record
+          nested = model_params[attributes_key]
+          permitted_params[attributes_key] = if nested.nil?
+            nil
+          elsif nested.is_a?(Array)
+            ids = nested.filter_map { |entry| entry['id'] }
+            found = ids.empty? ? [] : nested_scope(association.klass).find(ids)
+            nested.map do |entry|
+              nested_record = entry['id'] ? found.find { |record| record.id.to_s == entry['id'].to_s } : association.klass.new
+              write_nested_record(nested_record, entry, nested_policy)
             end
+          else
+            nested_record = nested['id'] ? nested_scope(association.klass).find(nested['id']) : association.klass.new
+            write_nested_record(nested_record, nested, nested_policy)
           end
         elsif association.collection? && model_params.has_key?("#{association.reflection.name.to_s.singularize}_ids")
           permitted_params["#{association.reflection.name.to_s.singularize}_ids"] = model_params["#{association.reflection.name.to_s.singularize}_ids"]
@@ -356,6 +350,19 @@ module StandardAPI
 
       write_policy.assigned_attributes.each { |name, value| permitted_params[name] = value }
       write_policy.run_before_writes(permitted_params)
+    end
+
+    # The records of +klass+ a nested id can name: those #mask lets the
+    # requester see, so one it hides is a 404 as in #resources
+    def nested_scope(klass)
+      klass.filter(mask[klass.table_name.to_sym])
+    end
+
+    # Assign +record+, a nested record, what its Policy, or +policy+ in its
+    # place, permits of +params+. One sent with only its id still runs it.
+    def write_nested_record(record, params, policy)
+      record.assign_attributes(filter_model_params(record, params, allow_id: true, policy: policy))
+      record
     end
 
     # Whether +value+, a param, is what an attribute of +kind+ takes
