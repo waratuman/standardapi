@@ -518,3 +518,8 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
   user can from whether records came back. It now only accepts column names
   of the model, passed to `group` as columns, and rejects anything else with
   a 400.
+- `group_by` accepted any column of the model, whether or not its Policy
+  rendered it, so `/users/calculate?group_by=password_digest&select[count]=*`
+  returned the values of a column the Policy hid. It now only accepts the
+  columns the Policy makes filterable, and rejects the others with a 400;
+  `schema/query.json` lists them.
