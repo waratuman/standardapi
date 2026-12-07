@@ -309,6 +309,10 @@ make only what a requester may see filterable. What's filterable is decided for
 the model, with a `nil` record, so an attribute an `if` or `unless` hides from
 the model can't be filtered on. `filterable: false` and `remove` take one back.
 
+The `group_by` param, of `#index` and `#calculate`, takes only columns of the
+model the Policy makes filterable, with any of their operators: grouping and
+counting reveals no more than filtering on each value and counting does.
+
 ###### Writes
 
 What a create or update may set is what the Policy declares `writable`.
@@ -780,7 +784,8 @@ conditions see being `nil`.
 - **`schema/query.json`** describes `where`, `order` and `include` as the
   Policies declare them, following associations into the associated models'
   Policies through `$defs`, plus `limit`, `offset`,
-  `distinct` and `group_by`. Columns to `group_by` and associations to `join`
+  `distinct` and `group_by`. `group_by` lists the columns the Policy makes
+  filterable, the only ones the server groups by; associations to `join`
   aren't listed by name, as not all of them need be exposed. An include's `where` and
   `order` are what the included model's Policy makes filterable and
   orderable. A column permitted with

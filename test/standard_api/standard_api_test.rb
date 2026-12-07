@@ -1227,11 +1227,48 @@ class PropertiesControllerTest < ActionDispatch::IntegrationTest
   end
 
   test 'calculate group_by' do
+    a1 = create(:account)
+    a2 = create(:account)
+    create(:photo, account: a1)
+    create(:photo, account: a1)
+    create(:photo, account: a2)
+    get '/photos/calculate', params: {select: {count: "*"}, group_by: 'account_id'}
+    assert_equal ({a1.id.to_s => 2, a2.id.to_s => 1}), JSON(response.body)
+  end
+
+  test 'group_by only accepts columns the Policy makes filterable' do
     create(:photo, format: 'jpg')
-    create(:photo, format: 'jpg')
-    create(:photo, format: 'png')
-    get '/photos/calculate', params: {select: {count: "*"}, group_by: 'format'}
-    assert_equal ({'png' => 1, 'jpg' => 2}), JSON(response.body)
+
+    # PhotoPolicy renders format, but doesn't make it filterable
+    get '/photos/calculate', params: { select: { count: '*' }, group_by: 'format' }
+    assert_response :bad_request
+    assert_equal 'found unpermitted parameter: "group_by"', response.body
+
+    get '/photos', params: { limit: 10, group_by: ['account_id', 'format'] }, as: :json
+    assert_response :bad_request
+
+    create(:camera, make: 'Leica')
+    get '/cameras/calculate', params: { select: { count: '*' }, group_by: 'make' }
+    assert_equal({ 'Leica' => 1 }, JSON(response.body))
+
+    # Nor one it doesn't declare at all
+    with_camera_policy(-> { remove :make }) do
+      get '/cameras/calculate', params: { select: { count: '*' }, group_by: 'make' }
+      assert_response :bad_request
+    end
+  end
+
+  test 'group_by rejects a column whose condition hides it from the model' do
+    create(:note, rank: 1)
+
+    # NotePolicy makes rank filterable only when signed in
+    get '/notes/calculate', params: { select: { count: '*' }, group_by: 'rank' }
+    assert_response :bad_request
+
+    post sessions_path(format: :json), params: { user_id: 7 }
+    get '/notes/calculate', params: { select: { count: '*' }, group_by: 'rank' }
+    assert_response :ok
+    assert_equal({ '1' => 1 }, JSON(response.body))
   end
 
   test 'group_by only accepts columns of the model' do

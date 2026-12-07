@@ -166,14 +166,15 @@ module StandardAPI
         properties['offset'] = { 'type' => 'integer', 'minimum' => 0 }
         properties['distinct'] = { 'type' => 'boolean' }
 
-        # Controller#group_by only accepts the model's columns, and #joins its
-        # associations. Neither is listed: a Policy needn't declare either,
-        # and their names would be shown.
-        column_name = { 'type' => 'string' }
-        properties['group_by'] = {
-          'anyOf' => [column_name, { 'type' => 'array', 'items' => column_name }],
-          'description' => 'Columns of the model to group by, each by its name alone. #calculate returns an object keyed by group.'
-        }
+        # Controller#group_by only accepts the columns the Policy makes filterable
+        group_names = json_schema_wheres(model).keys.select { |name| model.columns_hash.has_key?(name) }
+        if group_names.any?
+          column_name = { 'type' => 'string', 'enum' => group_names }
+          properties['group_by'] = {
+            'anyOf' => [column_name, { 'type' => 'array', 'items' => column_name }],
+            'description' => 'Columns of the model to group by, each by its name alone. #calculate returns an object keyed by group.'
+          }
+        end
 
         properties['select'] = json_schema_select.merge('description' => 'The calculations #calculate returns.')
 
