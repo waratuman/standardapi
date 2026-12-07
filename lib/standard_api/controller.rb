@@ -314,8 +314,11 @@ module StandardAPI
         association = resource.association(relation.to_sym)
         attributes_key = association.reflection.name.to_s
         nested_policy = write_policy.writable_policy(relation)
-        nested_keys << attributes_key << "#{association.reflection.name.to_s.singularize}_ids"
-        nested_keys.concat(Array(association.reflection.foreign_key).map(&:to_s))
+        ids_key = "#{association.reflection.name.to_s.singularize}_ids"
+        nested_keys << attributes_key
+        nested_keys << ids_key if association.collection?
+        # Only a belongs_to's foreign key is the record's own column
+        nested_keys.concat(Array(association.reflection.foreign_key).map(&:to_s)) if association.reflection.belongs_to?
         nested_keys << association.reflection.foreign_type.to_s if association.reflection.polymorphic?
         if model_params.has_key?(attributes_key)
           nested = model_params[attributes_key]
@@ -332,9 +335,17 @@ module StandardAPI
             nested_record = nested['id'] ? nested_scope(association.klass).find(nested['id']) : association.klass.new
             write_nested_record(nested_record, nested, nested_policy)
           end
-        elsif association.collection? && model_params.has_key?("#{association.reflection.name.to_s.singularize}_ids")
-          permitted_params["#{association.reflection.name.to_s.singularize}_ids"] = model_params["#{association.reflection.name.to_s.singularize}_ids"]
-        elsif model_params.has_key?(association.reflection.foreign_key)
+        elsif association.collection? && model_params.has_key?(ids_key)
+          if writable_param?(:array, model_params[ids_key])
+            # Rails' photo_ids= would find them unscoped
+            records = nested_scope(association.klass).find(Array(model_params[ids_key]))
+            permitted_params[attributes_key] = records.map do |record|
+              write_nested_record(record, ActionController::Parameters.new('id' => record.id), nested_policy)
+            end
+          else
+            nested_keys.delete(ids_key)
+          end
+        elsif association.reflection.belongs_to? && model_params.has_key?(association.reflection.foreign_key)
           permitted_params[association.reflection.foreign_key] = model_params[association.reflection.foreign_key]
           permitted_params[association.reflection.foreign_type] = model_params[association.reflection.foreign_type] if association.reflection.polymorphic?
         end
