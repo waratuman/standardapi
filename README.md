@@ -342,6 +342,21 @@ What's dropped is reported as strong parameters report an unpermitted
 parameter, per `config.action_controller.action_on_unpermitted_parameters`:
 logged, raised, or neither. The params of a writable association aren't.
 
+To refuse such a write instead, with a 400 (`StandardAPI::UnpermittedParameters`)
+and nothing written, set `raise_on_unpermitted_parameters` on the controller,
+or on `ApplicationController` for all of them:
+
+    class ApplicationController < ActionController::Base
+      include StandardAPI::Controller
+      self.raise_on_unpermitted_parameters = true
+    end
+
+It covers the model's params and those of its nested records, not other
+params a controller permits, so unlike `action_on_unpermitted_parameters =
+:raise` it doesn't make `limit`, `where` or `include` alongside them raise. A
+key inside a `writable: { permit: }` shape is still applied with strong
+parameters, so reported per `action_on_unpermitted_parameters`.
+
 `record_policy(record).writable_attributes` gives what the Policy permits, as
 name => what it takes:
 
@@ -368,8 +383,7 @@ run like an attribute's, for the record being written, or nil for a model, so
     end
 
 One that fails leaves it unpermitted, as if it weren't writable, so it's
-dropped, or raises per `action_on_unpermitted_parameters`. To reject a write
-with a 400 whatever that's set to, raise in a `before_write`.
+dropped, or a 400 with `raise_on_unpermitted_parameters`.
 
 `writable` on its own permits names without declaring them, so they aren't
 rendered: a password, or an `attr_accessor`. It takes `on:`, `if:` and

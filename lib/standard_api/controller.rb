@@ -16,6 +16,12 @@ module StandardAPI
       klass.helper_method :includes, :record_policy, :policy_varies?,
         :masked?, :mask_affect?, :orders, :model, :models, :resource_limit,
         :default_limit, :mask
+      # Whether a create or update that sends a param the Policy doesn't
+      # make writable, or of a shape it doesn't take, is refused with a 400
+      # (StandardAPI::UnpermittedParameters). Otherwise it's dropped, and
+      # reported per action_on_unpermitted_parameters. Only the model's
+      # params, so it doesn't make every params.permit in the app raise.
+      klass.class_attribute :raise_on_unpermitted_parameters, default: false
       klass.before_action :set_standardapi_headers
       klass.before_action :includes, only: [:create, :update, :create_resource]
 
@@ -303,7 +309,8 @@ module StandardAPI
     # associations it makes writable (Policy::Record#writable_associations):
     # the nested records' own, their ids, or the foreign key. Anything else
     # sent is dropped, and reported as strong parameters report an
-    # unpermitted parameter (+action_on_unpermitted_parameters+). What it
+    # unpermitted parameter (+action_on_unpermitted_parameters+), or refused
+    # with a 400 if +raise_on_unpermitted_parameters+ is set. What it
     # assigns (Policy::Record#assigned_attributes) overrides the params, and
     # then its before_writes run on them (Policy::Record#run_before_writes).
     def filter_model_params(resource, model_params, allow_id: nil, policy: nil)
@@ -376,10 +383,14 @@ module StandardAPI
           permitted_params[association.reflection.foreign_type] = model_params[association.reflection.foreign_type] if association.reflection.polymorphic?
         end
       end
-      # Report what's dropped as strong parameters do: an empty permit of it
-      # logs or raises, per action_on_unpermitted_parameters
+      # Report what's dropped: a 400 with raise_on_unpermitted_parameters,
+      # otherwise as strong parameters do, an empty permit of it that logs or
+      # raises per action_on_unpermitted_parameters
       dropped = model_params.keys - permitted_params.keys - nested_keys
-      model_params.slice(*dropped).permit if dropped.any?
+      if dropped.any?
+        raise StandardAPI::UnpermittedParameters.new(dropped) if raise_on_unpermitted_parameters
+        model_params.slice(*dropped).permit
+      end
 
       # What's kept was checked above, and the nested records were filtered by
       # their own Policy

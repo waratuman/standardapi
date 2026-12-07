@@ -480,6 +480,14 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
   (`if`, `unless`, `on`) or allows blank, and an option given as a Symbol or
   a Proc, is left out. `read_schema_for`, `write_schema_for` and
   `query_schema_for` build them, and are public like `record_policy`.
+- `raise_on_unpermitted_parameters`, a controller class attribute, off by
+  default. When set, a create or update that sends a param the Policy
+  doesn't make writable, or of a shape it doesn't take, including in a nested
+  record, is a 400 (`StandardAPI::UnpermittedParameters`) and nothing is
+  written, rather than dropped and reported per
+  `action_on_unpermitted_parameters`. It covers only the model's params, so
+  unlike `action_on_unpermitted_parameters = :raise` it doesn't make other
+  params a controller permits, ie. `limit` alongside `where`, raise.
 
 ### Changed
 
