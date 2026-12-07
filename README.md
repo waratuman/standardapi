@@ -309,6 +309,10 @@ make only what a requester may see filterable. What's filterable is decided for
 the model, with a `nil` record, so an attribute an `if` or `unless` hides from
 the model can't be filtered on. `filterable: false` and `remove` take one back.
 
+The `group_by` param, of `#index` and `#calculate`, takes only columns of the
+model the Policy makes filterable, with any of their operators: grouping and
+counting reveals no more than filtering on each value and counting does.
+
 ###### Writes
 
 What a create or update may set is what the Policy declares `writable`.
@@ -428,9 +432,15 @@ An association is written through nested attributes:
 
 A create or update may then send the associated records' attributes, which
 creates a record without an `id` and updates the one with it; only their
-`id`s, as `[{ id: 1 }]` or `photo_ids`; or the foreign key, ie.
+`id`s, as `[{ id: 1 }]` or `photo_ids`; or a belongs_to's foreign key, ie.
 `landlord_id`. What can be set of an associated record is what its own model's
-Policy makes writable. `on:` works as for an attribute;
+Policy makes writable. An `id` names a record of the associated model that
+the controller's `mask` lets the requester see, whether or not it's already
+associated, so one the mask hides raises `ActiveRecord::RecordNotFound`, a
+404, as it does for `#show`. A record sent with only its `id` is still
+written with its Policy: its `assign`s are set and its `before_write`s run,
+so they can refuse to attach it. `photo_ids`, an array of ids or `null` to
+empty it, is the same as sending each as `{ id: }`. `on:` works as for an attribute;
 `permit:` doesn't, as what an associated record takes is up to its Policy.
 
 `writable: { policy: }` writes the associated records with another Policy
@@ -722,14 +732,23 @@ property: {size: 10000}         JOIN properties WHERE properties.size = 10000"
 ```
 ## Calculations
 
-The only change on calculate routes is the `selects` paramater contains the functions to apply. Currently just `minimum`, `maximum`, `average`, `sum`, and `count`.
+The only change on calculate routes is the `select` parameter contains the functions to apply: `minimum`, `maximum`, `average`, `sum`, and `count`.
 
 ```
 { count: '*' }                                          SELECT COUNT(*)
 [{ count: '*' }]                                        SELECT COUNT(*)
-[{ count: '*', maximum: :id, minimum: :id }]            SELECT COUNT(*), MAXIMUM(id), MINIMUM(id)
-[{ maximum: :id }, { maximum: :count }]                 SELECT MAXIMUM(id), MAXIMUM(count)
+[{ count: '*', maximum: :id, minimum: :id }]            SELECT COUNT(*), MAX(id), MIN(id)
+[{ maximum: :id }, { maximum: :size }]                  SELECT MAX(id), MAX(size)
+{ count: { distinct: :size } }                          SELECT COUNT(DISTINCT size)
+{ sum: 'accounts.size' }, join: 'accounts'              SELECT SUM(accounts.size) ... JOIN accounts
 ```
+
+A column can be aggregated only if the model's Policy makes it `filterable`,
+as filters and counts already disclose its values. `association.column` needs
+the association `filterable` in the model's Policy and joined by the `join`
+param, and the column `filterable` in the associated model's Policy; an
+association whose join would alias its table isn't accepted. `count: '*'` is
+always allowed, and anything else is rejected with a 400.
 
 ## Relationship Management
 
@@ -797,15 +816,17 @@ conditions see being `nil`.
 - **`schema/query.json`** describes `where`, `order` and `include` as the
   Policies declare them, following associations into the associated models'
   Policies through `$defs`, plus `limit`, `offset`,
-  `distinct` and `group_by`. Columns to `group_by` and associations to `join`
+  `distinct` and `group_by`. `group_by` lists the columns the Policy makes
+  filterable, the only ones the server groups by; associations to `join`
   aren't listed by name, as not all of them need be exposed. An include's `where` and
   `order` are what the included model's Policy makes filterable and
   orderable. A column permitted with
   any operator lists the operators that apply to its type. An include's `when`
   lists the attributes of the model it's on that its Policy makes filterable
-  with `eq`. It also describes the params no Policy checks yet, as they're used,
+  with `eq`. `#calculate`'s `select` takes column names, like `group_by`.
+  It also describes the params no Policy checks yet, as they're used,
   with a description ending "Not checked by the Policy.": `distinct_on`, `join`,
-  `#calculate`'s `select`, and `distinct_on` within an include. `limit` is
+  and `distinct_on` within an include. `limit` is
   required unless there is a `default_limit`, or the query has a `select`
   (`#calculate`).
 

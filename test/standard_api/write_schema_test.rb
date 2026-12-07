@@ -224,7 +224,10 @@ class WriteSchemaTest < ActionDispatch::IntegrationTest
 
     assert_equal ['array', 'null'], properties.dig('accounts', 'type')
     assert_equal ['id', 'property_id', 'name'], properties.dig('accounts', 'items', 'properties').keys
+    assert_equal ['array', 'null'], properties.dig('account_ids', 'type')
     assert_equal 'integer', properties.dig('account_ids', 'items', 'type')
+    # A has_many's foreign key is the nested record's, not the parent's
+    assert_not properties.key?('property_id')
 
     photo = properties.dig('photos', 'items', 'properties')
     assert_equal ['id', 'account_id', 'property_id', 'format', 'account', 'camera'], photo.keys

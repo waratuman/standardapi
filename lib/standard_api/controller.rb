@@ -154,7 +154,7 @@ module StandardAPI
       association = writable_relationship(resource)
       # Only a record of the collection can be removed from it
       scope = association.collection? ? association.scope : association.klass
-      subresource = masked(association.klass, scope).find(params[:resource_id])
+      subresource = nested_scope(association.klass, scope).find(params[:resource_id])
 
       result = case association
       when ::ActiveRecord::Associations::CollectionAssociation
@@ -170,7 +170,7 @@ module StandardAPI
     def add_resource
       resource = resources.find(params[:id])
       association = writable_relationship(resource)
-      subresource = masked(association.klass).find(params[:resource_id])
+      subresource = nested_scope(association.klass).find(params[:resource_id])
 
       result = case association
       when ::ActiveRecord::Associations::CollectionAssociation
@@ -280,12 +280,6 @@ module StandardAPI
       resource.association(name)
     end
 
-    # The records of +klass+ in +scope+ this request may see, as #resources
-    # masks its own
-    def masked(klass, scope = klass)
-      scope.filter(mask[klass.table_name.to_sym])
-    end
-
     def models
       return @models if defined?(@models)
       Rails.application.eager_load! if !Rails.application.config.eager_load
@@ -346,33 +340,38 @@ module StandardAPI
         association = resource.association(relation.to_sym)
         attributes_key = association.reflection.name.to_s
         nested_policy = write_policy.writable_policy(relation)
-        nested_keys << attributes_key << "#{association.reflection.name.to_s.singularize}_ids"
-        nested_keys.concat(Array(association.reflection.foreign_key).map(&:to_s))
+        ids_key = "#{association.reflection.name.to_s.singularize}_ids"
+        nested_keys << attributes_key
+        nested_keys << ids_key if association.collection?
+        # Only a belongs_to's foreign key is the record's own column
+        nested_keys.concat(Array(association.reflection.foreign_key).map(&:to_s)) if association.reflection.belongs_to?
         nested_keys << association.reflection.foreign_type.to_s if association.reflection.polymorphic?
         if model_params.has_key?(attributes_key)
-          if model_params[attributes_key].nil?
-            permitted_params[attributes_key] = nil
-          elsif model_params[attributes_key].is_a?(Array) && model_params[attributes_key].all? { |a| a.keys.map(&:to_sym) == [:id] }
-            permitted_params["#{association.reflection.name.to_s.singularize}_ids"] = model_params[attributes_key].map{|a| a['id']}
-          else
-            permitted_params[attributes_key] = if model_params[attributes_key].is_a?(Array)
-              models = association.klass.find(model_params[attributes_key].map { |i| i['id'] }.compact)
-              model_params[attributes_key].map { |i|
-                nested_record = i['id'] ? models.find { |r| r.id == i['id'] } : association.klass.new
-                i_params = filter_model_params(nested_record, i, allow_id: true, policy: nested_policy)
-                nested_record.assign_attributes(i_params)
-                nested_record
-              }
-            else
-              nested_record = model_params[attributes_key]['id'] ? association.klass.find(model_params[attributes_key]['id']) : association.klass.new
-              i_params = filter_model_params(nested_record, model_params[attributes_key], allow_id: true, policy: nested_policy)
-              nested_record.assign_attributes(i_params)
-              nested_record
+          nested = model_params[attributes_key]
+          permitted_params[attributes_key] = if nested.nil?
+            nil
+          elsif nested.is_a?(Array)
+            ids = nested.filter_map { |entry| entry['id'] }
+            found = ids.empty? ? [] : nested_scope(association.klass).find(ids)
+            nested.map do |entry|
+              nested_record = entry['id'] ? found.find { |record| record.id.to_s == entry['id'].to_s } : association.klass.new
+              write_nested_record(nested_record, entry, nested_policy)
             end
+          else
+            nested_record = nested['id'] ? nested_scope(association.klass).find(nested['id']) : association.klass.new
+            write_nested_record(nested_record, nested, nested_policy)
           end
-        elsif association.collection? && model_params.has_key?("#{association.reflection.name.to_s.singularize}_ids")
-          permitted_params["#{association.reflection.name.to_s.singularize}_ids"] = model_params["#{association.reflection.name.to_s.singularize}_ids"]
-        elsif model_params.has_key?(association.reflection.foreign_key)
+        elsif association.collection? && model_params.has_key?(ids_key)
+          if writable_param?(:array, model_params[ids_key])
+            # Rails' photo_ids= would find them unscoped
+            records = nested_scope(association.klass).find(Array(model_params[ids_key]))
+            permitted_params[attributes_key] = records.map do |record|
+              write_nested_record(record, ActionController::Parameters.new('id' => record.id), nested_policy)
+            end
+          else
+            nested_keys.delete(ids_key)
+          end
+        elsif association.reflection.belongs_to? && model_params.has_key?(association.reflection.foreign_key)
           permitted_params[association.reflection.foreign_key] = model_params[association.reflection.foreign_key]
           permitted_params[association.reflection.foreign_type] = model_params[association.reflection.foreign_type] if association.reflection.polymorphic?
         end
@@ -388,6 +387,20 @@ module StandardAPI
 
       write_policy.assigned_attributes.each { |name, value| permitted_params[name] = value }
       write_policy.run_before_writes(permitted_params)
+    end
+
+    # The records of +klass+, in +scope+, a nested id or a relationship route
+    # can name: those #mask lets the requester see, so one it hides is a 404
+    # as in #resources
+    def nested_scope(klass, scope = klass)
+      scope.filter(mask[klass.table_name.to_sym])
+    end
+
+    # Assign +record+, a nested record, what its Policy, or +policy+ in its
+    # place, permits of +params+. One sent with only its id still runs it.
+    def write_nested_record(record, params, policy)
+      record.assign_attributes(filter_model_params(record, params, allow_id: true, policy: policy))
+      record
     end
 
     # Whether +value+, a param, is what an attribute of +kind+ takes
@@ -575,12 +588,16 @@ module StandardAPI
 
     # The +group_by+ param as columns of the controller's model, which
     # #resources groups by and #calculate selects. Only column names are
-    # accepted; a String passed to +group+ would be used as raw SQL.
+    # accepted; a String passed to +group+ would be used as raw SQL. Each
+    # must be one the Policy makes filterable: grouping and counting shows
+    # no more than filtering on each value and counting does.
     def group_by
       return @group_by if defined?(@group_by)
 
+      model = self.class.model
+      filterable = record_policy(model).filterable
       @group_by = Array.wrap(params[:group_by]).map do |name|
-        if !name.is_a?(String) || !self.class.model.columns_hash.has_key?(name)
+        if !name.is_a?(String) || !model.columns_hash.has_key?(name) || !filterable.has_key?(name)
           raise StandardAPI::UnpermittedParameters.new(["group_by"])
         end
 
@@ -629,47 +646,86 @@ module StandardAPI
       end
     end
 
-    # Used in #calculate
-    # [{ count: :id }]
-    # [{ count: '*' }]
-    # [{ count: '*', maximum: :id, minimum: :id }]
-    # [{ count: '*' }, { maximum: :id }, { minimum: :id }]
-    # TODO: Sanitize (normalize_select_params(params[:select], model))
+    CALCULATE_FUNCTIONS = %w(minimum maximum average sum count).freeze
+
+    # The +select+ param of #calculate, ie.
+    #
+    #   [{ count: '*' }]
+    #   [{ count: '*', maximum: 'id' }, { sum: { distinct: 'size' } }]
+    #   [{ sum: 'accounts.photos_count' }] # with join: 'accounts'
+    #
+    # A column is aggregated only if the Policy makes it filterable, as range
+    # filters and counts already disclose its values. "association.column"
+    # needs the association filterable and joined by +join+, and the column
+    # filterable in the associated model's Policy. Anything else raises
+    # StandardAPI::UnpermittedParameters.
     def calculate_selects
       return @selects if defined?(@selects)
 
-      functions = ['minimum', 'maximum', 'average', 'sum', 'count']
-      @selects = []
-      @selects.concat(group_by)
-      Array(params[:select]).each do |select|
-        select.each do |func, value|
-          distinct = false
+      selects = params[:select]
+      selects = [selects] if !selects.is_a?(Array)
 
-          column = case value
-          when ActionController::Parameters
-            # TODO: Add support for other aggregate expressions
-            # https://www.postgresql.org/docs/current/sql-expressions.html#SYNTAX-AGGREGATES
-            distinct = !value[:distinct].nil?
-            value[:distinct]
+      @selects = group_by.dup
+      selects.each do |select|
+        next if select.nil?
+        raise StandardAPI::UnpermittedParameters.new(['select']) if !select.is_a?(ActionController::Parameters)
+
+        select.each_pair do |func, value|
+          func = func.to_s
+          raise StandardAPI::UnpermittedParameters.new(["select[#{func}]"]) if !CALCULATE_FUNCTIONS.include?(func)
+
+          distinct = value.is_a?(ActionController::Parameters)
+          column = distinct && value.keys == ['distinct'] ? value[:distinct] : value
+          raise StandardAPI::UnpermittedParameters.new(["select[#{func}]"]) if !column.is_a?(String)
+
+          attribute = if column == '*' && func == 'count' && !distinct
+            Arel.star
           else
-            value
+            calculate_attribute(column) || raise(StandardAPI::UnpermittedParameters.new(["select[#{func}]"]))
           end
 
-          if (parts = column.split(".")).length > 1
-            @model = parts[0].singularize.camelize.constantize
-            column = parts[1]
-          end
-
-          if functions.include?(func.to_s.downcase)
-            attribute = column == '*' ? Arel.star : (defined?(@model) ? @model : model).arel_table[column.to_sym]
-            node = attribute.send(func)
-            node.distinct = distinct
-            @selects << node
-          end
+          node = attribute.send(func)
+          node.distinct = distinct
+          @selects << node
         end
       end
 
       @selects
+    end
+
+    # The Arel attribute for +column+ of a #calculate select, or nil if the
+    # Policies don't permit it
+    def calculate_attribute(column)
+      model = self.class.model
+      parts = column.split('.', -1)
+
+      if parts.length == 2
+        association = calculate_join(parts[0])
+        return if !association
+
+        model = association.klass
+      elsif parts.length != 1
+        return
+      end
+
+      name = parts.last
+      return if !model.columns_hash.has_key?(name) || !record_policy(model).filterable.has_key?(name)
+
+      model.arel_table[name]
+    end
+
+    # The association +name+ if its Policy makes it filterable and +join+
+    # joins it under its own table name, so "table.column" refers to it
+    def calculate_join(name)
+      model = self.class.model
+      return if params[:join] != name || !record_policy(model).filterable.has_key?(name)
+
+      association = model.reflect_on_association(name)
+      return if !association || association.polymorphic?
+
+      # A table joined twice is aliased, so its name would be ambiguous
+      tables = [model.table_name] + association.chain.map(&:table_name)
+      association if tables.uniq.size == tables.size
     end
 
   end

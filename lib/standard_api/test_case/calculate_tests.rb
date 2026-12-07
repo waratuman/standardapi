@@ -11,23 +11,15 @@ module StandardAPI
       test '#calculate.json' do
         create_model
 
-        math_column = model.columns.find { |x| CALCULATE_COLUMN_TYPES.include?(x.sql_type) }
-
-        if math_column
-          column = math_column
-          selects = [{ count: column.name }, { maximum: column.name }, { minimum: column.name }, { average: column.name }]
-        else
-          column = model.columns.sample
-          selects = [{ count: column.name }]
-        end
+        column, selects = calculate_selects_for_test
 
         get resource_path(:calculate, select: selects, format: :json)
         assert_response :ok
         calculations = @controller.instance_variable_get('@calculations')
-        expectations = selects.map { |s| model.send(s.keys.first, column.name) }
+        expectations = selects.map { |s| model.send(s.keys.first, column&.name) }
         expectations = [expectations] if expectations.length > 1
 
-        if math_column
+        if selects.length > 1
           assert_equal expectations.map { |a| a.map { |b| b.round(9) } },
             calculations.map { |a| a.map { |b| b.round(9) } }
         else
@@ -41,15 +33,7 @@ module StandardAPI
         m1 = create_model
         create_model
 
-        math_column = model.columns.find { |x| CALCULATE_COLUMN_TYPES.include?(x.sql_type) }
-
-        if math_column
-          column = math_column
-          selects = [{ count: column.name}, { maximum: column.name }, { minimum: column.name }, { average: column.name }]
-        else
-          column = model.columns.sample
-          selects = [{ count: column.name}]
-        end
+        _column, selects = calculate_selects_for_test
 
         predicate = { id: { gt: m1.id } }
 
@@ -73,10 +57,33 @@ module StandardAPI
         @controller.define_singleton_method(:mask_for) do |table_name|
           { id: m.id + 100 }
         end
-        selects = [{ count: :id}, { maximum: :id }, { minimum: :id }, { average: :id }]
+        if calculable_columns.any? { |column| column.name == 'id' }
+          selects = [{ count: :id}, { maximum: :id }, { minimum: :id }, { average: :id }]
+          expectation = [[0, nil, nil, nil]]
+        else
+          selects = [{ count: '*' }]
+          expectation = [0]
+        end
         get :calculate, select: selects, format: 'json'
         assert_response :ok
-        assert_equal [[0, nil, nil, nil]], @controller.instance_variable_get('@calculations')
+        assert_equal expectation, @controller.instance_variable_get('@calculations')
+      end
+
+      private
+
+      # A column the Policy lets #calculate aggregate, preferring a numeric
+      # one, and the selects to test with it, or count(*) without one
+      def calculate_selects_for_test
+        columns = calculable_columns
+        math_column = columns.find { |x| CALCULATE_COLUMN_TYPES.include?(x.sql_type) }
+
+        if math_column
+          [math_column, [{ count: math_column.name }, { maximum: math_column.name }, { minimum: math_column.name }, { average: math_column.name }]]
+        elsif column = columns.sample
+          [column, [{ count: column.name }]]
+        else
+          [nil, [{ count: '*' }]]
+        end
       end
 
     end

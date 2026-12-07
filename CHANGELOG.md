@@ -90,6 +90,14 @@
   own model's Policy, or the one `writable: { policy: }` gives. An
   association that renders with `policy:` has to say which Policy writes it
   with `writable: { policy: }`, or raises `ArgumentError`.
+- A writable collection's ids, ie. `photo_ids`, are found through
+  `mask_for`, so an id it hides raises `ActiveRecord::RecordNotFound` rather
+  than moving that record in, and each record is written with its Policy as
+  if sent with only its `id`. They take an array of ids or `null`; anything
+  else is dropped. A `before_write` sees the records under the association's
+  name, ie. `photos`, not `photo_ids`. Only a belongs_to's foreign key is
+  taken: a has_many's or has_one's, ie. `property_id` sent to a Property,
+  is dropped, where before it was assigned to the parent.
 - `read_only` is true for an attribute the Policy doesn't make `writable`.
   Before, a model without ACL `attributes` had every attribute not
   `attr_readonly` described as writable, though none could be written.
@@ -528,3 +536,28 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
   404, as is removing one the record isn't associated with. `create_resource` writes with the association's
   `writable: { policy: }`, or the record's own Policy, with its `assign`s and
   `before_write`s, and renders with the association's `policy:`.
+- A nested record sent with an `id`, ie.
+  `photo[comments][][id]=1` or `photo[account][id]=1`, was found with
+  `find` on its model, past the controller's `mask`, so a create or update
+  could change or attach any record of it, ie. one the requester can't see.
+  It's now found through `mask`, and one the mask hides raises
+  `ActiveRecord::RecordNotFound`, a 404. A list of records sent with only
+  their `id`s, ie. `[{ id: 1 }]`, was set as their ids without their
+  Policy, so they were attached without the `assign`s and `before_write`s
+  it would have run; it now runs them, as for a record sent with its
+  attributes.
+- `#calculate`'s `select` aggregated any column a client named, ie.
+  `select[maximum]=password_digest`, and a `table.column` constantized the
+  table's name, so it could aggregate any model's columns. A column must now be
+  one the model's Policy makes `filterable`, and `association.column` one the
+  associated model's Policy makes `filterable`, through an association the
+  Policy makes `filterable` and the `join` param joins. `count: '*'` is still
+  allowed. An unknown function, a value that isn't a column name or
+  `{ distinct: column }`, or any other shape is rejected with a 400.
+  `StandardAPI::TestCase`'s `#calculate.json` tests aggregate only
+  `filterable` columns, or `count: '*'` without one.
+- `group_by` accepted any column of the model, whether or not its Policy
+  rendered it, so `/users/calculate?group_by=password_digest&select[count]=*`
+  returned the values of a column the Policy hid. It now only accepts the
+  columns the Policy makes filterable, and rejects the others with a 400;
+  `schema/query.json` lists them.
