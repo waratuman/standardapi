@@ -117,8 +117,8 @@ module StandardAPI
 
       # The shape of the params #index and #calculate accept for +model+: the
       # +where+, +order+ and +include+ the Policies permit,
-      # +limit+, +offset+, +distinct+, +group_by+, and the unchecked
-      # +distinct_on+, +join+ and +select+.
+      # +limit+, +offset+, +distinct+, +group_by+, +select+, and the unchecked
+      # +distinct_on+ and +join+.
       #
       # The where, order and include of each other model reachable through a
       # permitted association are built into $defs. With +ref+, they are left to
@@ -175,10 +175,11 @@ module StandardAPI
           'description' => 'Columns of the model to group by, each by its name alone. #calculate returns an object keyed by group.'
         }
 
-        # Used by #resources and #calculate_selects, but not checked by the Policy
+        properties['select'] = json_schema_select.merge('description' => 'The calculations #calculate returns.')
+
+        # Used by #resources, but not checked by the Policy
         properties['distinct_on'] = json_schema_unchecked(json_schema_columns, 'Columns to select distinct rows on, passed to `distinct_on`. Takes precedence over `distinct`.')
         properties['join'] = json_schema_unchecked({ 'type' => 'string' }, 'An association of the model to inner join, passed to `joins`.')
-        properties['select'] = json_schema_unchecked(json_schema_select, 'The calculations #calculate returns.')
 
         {
           '$schema' => DIALECT,
@@ -936,11 +937,15 @@ module StandardAPI
         { 'anyOf' => [{ 'type' => 'string' }, { 'type' => 'array', 'items' => { 'type' => 'string' } }] }
       end
 
-      # Mirrors Controller#calculate_selects
+      # Mirrors Controller#calculate_selects. Like group_by, columns aren't
+      # listed by name.
       def json_schema_select
         column = {
           'anyOf' => [
-            { 'type' => 'string', 'description' => 'A column, "table.column", or "*"' },
+            {
+              'type' => 'string',
+              'description' => 'A column the Policy makes filterable, "association.column" of a filterable association named by `join`, or "*" (count only)'
+            },
             {
               'type' => 'object',
               'properties' => { 'distinct' => { 'type' => 'string' } },

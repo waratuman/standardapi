@@ -300,10 +300,12 @@ class QuerySchemaTest < ActionDispatch::IntegrationTest
   test 'Controller#query_schema.json params the Policy does not check' do
     properties = camera_schema['properties']
 
-    %w(distinct_on join select).each do |name|
+    %w(distinct_on join).each do |name|
       assert_match 'Not checked by the Policy.', properties.dig(name, 'description'), name
     end
-    assert_no_match 'Not checked by the Policy.', properties.dig('group_by', 'description')
+    %w(group_by select).each do |name|
+      assert_no_match 'Not checked by the Policy.', properties.dig(name, 'description'), name
+    end
   end
 
   test 'Controller#query_schema.json include when lists the attributes the Policy makes filterable with eq' do

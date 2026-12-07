@@ -1259,7 +1259,9 @@ class PropertiesControllerTest < ActionDispatch::IntegrationTest
     create(:account, photos_count: 1, property: p1)
     create(:account, photos_count: 2, property: p2)
 
-    get '/properties/calculate', params: {select: {sum: "accounts.photos_count"}, join: 'accounts'}
+    with_model_policy(Account, Class.new(AccountPolicy) { attribute :photos_count, filterable: true }) do
+      get '/properties/calculate', params: {select: {sum: "accounts.photos_count"}, join: 'accounts'}
+    end
     assert_equal [3], JSON(response.body)
   end
 

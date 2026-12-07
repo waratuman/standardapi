@@ -518,3 +518,13 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
   user can from whether records came back. It now only accepts column names
   of the model, passed to `group` as columns, and rejects anything else with
   a 400.
+- `#calculate`'s `select` aggregated any column a client named, ie.
+  `select[maximum]=password_digest`, and a `table.column` constantized the
+  table's name, so it could aggregate any model's columns. A column must now be
+  one the model's Policy makes `filterable`, and `association.column` one the
+  associated model's Policy makes `filterable`, through an association the
+  Policy makes `filterable` and the `join` param joins. `count: '*'` is still
+  allowed. An unknown function, a value that isn't a column name or
+  `{ distinct: column }`, or any other shape is rejected with a 400.
+  `StandardAPI::TestCase`'s `#calculate.json` tests aggregate only
+  `filterable` columns, or `count: '*'` without one.
