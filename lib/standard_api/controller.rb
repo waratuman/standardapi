@@ -543,12 +543,16 @@ module StandardAPI
 
     # The +group_by+ param as columns of the controller's model, which
     # #resources groups by and #calculate selects. Only column names are
-    # accepted; a String passed to +group+ would be used as raw SQL.
+    # accepted; a String passed to +group+ would be used as raw SQL. Each
+    # must be one the Policy makes filterable: grouping and counting shows
+    # no more than filtering on each value and counting does.
     def group_by
       return @group_by if defined?(@group_by)
 
+      model = self.class.model
+      filterable = record_policy(model).filterable
       @group_by = Array.wrap(params[:group_by]).map do |name|
-        if !name.is_a?(String) || !self.class.model.columns_hash.has_key?(name)
+        if !name.is_a?(String) || !model.columns_hash.has_key?(name) || !filterable.has_key?(name)
           raise StandardAPI::UnpermittedParameters.new(["group_by"])
         end
 
