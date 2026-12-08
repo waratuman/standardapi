@@ -1,5 +1,13 @@
 module StandardAPI
   class Railtie < ::Rails::Railtie
+    config.standard_api = ActiveSupport::OrderedOptions.new
+
+    initializer 'standardapi.action_on_unpermitted_parameters' do |app|
+      options = app.config.standard_api
+      if options.key?(:action_on_unpermitted_parameters)
+        StandardAPI.action_on_unpermitted_parameters = options.action_on_unpermitted_parameters
+      end
+    end
 
     initializer 'standardapi', before: :set_autoload_paths do |app|
       # Left over from AccessControlList, whose files aren't named for

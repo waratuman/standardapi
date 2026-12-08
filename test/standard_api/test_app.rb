@@ -19,6 +19,9 @@ class TestApplication < Rails::Application
   config.action_controller.perform_caching = true
   config.cache_store = :memory_store, { size: 8.megabytes }
   config.action_dispatch.show_exceptions = :none
+  # Most tests check what's dropped of what's sent; the 400 is
+  # tested in action_on_unpermitted_test.rb
+  config.standard_api.action_on_unpermitted_parameters = :log
 
   def config.database_configuration
     case ENV.fetch("DB_ADAPTER", "postgresql")

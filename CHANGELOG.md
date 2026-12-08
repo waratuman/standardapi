@@ -10,6 +10,17 @@
   and sets or checks per record (`assign`, `before_write`).
   `include StandardAPI` includes `StandardAPI::Controller` alone, and an
   `include StandardAPI::AccessControlList` raises `NameError`: delete it.
+- A create or update that sends a param the Policies don't let through is
+  refused with a 400 (`StandardAPI::UnpermittedParameters`) and nothing is
+  written, where strong parameters dropped it: an unwritable key, a value of
+  a shape it doesn't take, one a failing `writable: { if: }` leaves out, a
+  key outside a `writable: { permit: }` shape, in the model's params or a
+  nested record's. StandardAPI decides it from the Policy, so Rails'
+  `action_on_unpermitted_parameters` doesn't come into it, and `limit`,
+  `where` and `include` aren't affected.
+  `config.standard_api.action_on_unpermitted_parameters = :log` or `false`
+  drops them instead. The generic `StandardAPI::TestCase` create and update
+  tests, which send a factory's attributes, drop them.
   Files in `app/controllers/acl` and `ACL` modules nested in controllers are
   no longer loaded or included, so their methods, ie. a `filter`, aren't
   used. `filter_model_params` is a private method of `StandardAPI::Controller`,
@@ -76,8 +87,7 @@
   a permit, ie. `writable: { permit: [] }`; an ACL that listed `:metadata`
   and `{ metadata: {} }` let a scalar through, which is now dropped. A value
   of any other shape, ie. an object
-  sent to a string column, is dropped and reported as strong parameters
-  report an unpermitted parameter (`action_on_unpermitted_parameters`). A
+  sent to a string column, is refused like an unwritable param (see above). A
   strong parameters permit takes the place of what the column takes, and is
   applied with strong parameters, though it takes `null`, which strong
   parameters drop.
@@ -453,7 +463,8 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
   `attribute :roles, writable: { if: :admin? }`, permitting it only when they
   pass. They run like an attribute's conditions, for the record being
   written or nil for a model. One that fails leaves it unpermitted, so it's
-  dropped (or raises per `action_on_unpermitted_parameters`), and
+  refused with a 400 (or dropped, per
+  `config.standard_api.action_on_unpermitted_parameters`), and
   `schema/write.json` leaves it out for that requester. An association's
   `writable:` takes them too. The `if:` and `unless:` of the attribute itself
   still decide only what renders.
@@ -480,14 +491,11 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
   (`if`, `unless`, `on`) or allows blank, and an option given as a Symbol or
   a Proc, is left out. `read_schema_for`, `write_schema_for` and
   `query_schema_for` build them, and are public like `record_policy`.
-- `raise_on_unpermitted_parameters`, a controller class attribute, off by
-  default. When set, a create or update that sends a param the Policy
-  doesn't make writable, or of a shape it doesn't take, including in a nested
-  record, is a 400 (`StandardAPI::UnpermittedParameters`) and nothing is
-  written, rather than dropped and reported per
-  `action_on_unpermitted_parameters`. It covers only the model's params, so
-  unlike `action_on_unpermitted_parameters = :raise` it doesn't make other
-  params a controller permits, ie. `limit` alongside `where`, raise.
+- `config.standard_api.action_on_unpermitted_parameters` (at runtime
+  `StandardAPI.action_on_unpermitted_parameters`): what a create or update
+  does with a param the Policies don't let through. `:raise`, the default,
+  is a 400 (`StandardAPI::UnpermittedParameters`); `:log` drops it and logs
+  it as strong parameters do; `false` drops it.
 
 ### Changed
 
@@ -505,9 +513,8 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
 
 - A writable array column can be set to `null`, as `schema/write.json`
   describes it; strong parameters dropped it. A writable association's params
-  (its nested records, `_ids` or foreign key) aren't reported as unpermitted
-  parameters any more, so `action_on_unpermitted_parameters = :raise` doesn't
-  reject a nested write.
+  (its nested records, `_ids` or foreign key) aren't unpermitted parameters
+  any more.
 - A controller with required orders sorts an index without an `order` by its
   `default_orders`, then the required orders; before, it ignored
   `default_orders`. They're no longer written into `params[:order]` either.

@@ -16,12 +16,6 @@ module StandardAPI
       klass.helper_method :includes, :record_policy, :policy_varies?,
         :masked?, :mask_affect?, :orders, :model, :models, :resource_limit,
         :default_limit, :mask
-      # Whether a create or update that sends a param the Policy doesn't
-      # make writable, or of a shape it doesn't take, is refused with a 400
-      # (StandardAPI::UnpermittedParameters). Otherwise it's dropped, and
-      # reported per action_on_unpermitted_parameters. Only the model's
-      # params, so it doesn't make every params.permit in the app raise.
-      klass.class_attribute :raise_on_unpermitted_parameters, default: false
       klass.before_action :set_standardapi_headers
       klass.before_action :includes, only: [:create, :update, :create_resource]
 
@@ -308,9 +302,8 @@ module StandardAPI
     # (Policy::Record#writable_attributes, #writable_param?), and of the
     # associations it makes writable (Policy::Record#writable_associations):
     # the nested records' own, their ids, or the foreign key. Anything else
-    # sent is dropped, and reported as strong parameters report an
-    # unpermitted parameter (+action_on_unpermitted_parameters+), or refused
-    # with a 400 if +raise_on_unpermitted_parameters+ is set. What it
+    # sent is refused with a 400, or dropped, per
+    # StandardAPI.action_on_unpermitted_parameters (#unpermitted_parameters!). What it
     # assigns (Policy::Record#assigned_attributes) overrides the params, and
     # then its before_writes run on them (Policy::Record#run_before_writes).
     def filter_model_params(resource, model_params, allow_id: nil, policy: nil)
@@ -325,13 +318,21 @@ module StandardAPI
       # A nested record's id says which record to update
       writable = { 'id' => { kind: :scalar } }.merge(writable) if allow_id
       permitted_params = ActionController::Parameters.new
+      dropped = []
       writable.each do |name, takes|
         if takes[:kind] == :permit && model_params.has_key?(name) && model_params[name].nil?
           # null clears it, as for any other column; strong parameters drop it
           permitted_params[name] = nil
         elsif takes[:kind] == :permit
-          # Strong parameters apply the shape it's declared with
-          permitted_params.merge!(model_params.slice(name).permit(name => takes[:permit]))
+          # Strong parameters apply the shape it's declared with, and what
+          # they leave out of what's sent is dropped
+          begin
+            kept = model_params.slice(name).permit(name => takes[:permit])
+            permitted_params.merge!(kept)
+            dropped.concat(unpermitted_param_keys(model_params[name], kept[name], name)) if model_params.has_key?(name)
+          rescue ActionController::UnpermittedParameters
+            dropped << name
+          end
         else
           keys = [name]
           # A multiparameter attribute, ie. a date sent as name(1i), name(2i)
@@ -383,14 +384,8 @@ module StandardAPI
           permitted_params[association.reflection.foreign_type] = model_params[association.reflection.foreign_type] if association.reflection.polymorphic?
         end
       end
-      # Report what's dropped: a 400 with raise_on_unpermitted_parameters,
-      # otherwise as strong parameters do, an empty permit of it that logs or
-      # raises per action_on_unpermitted_parameters
-      dropped = model_params.keys - permitted_params.keys - nested_keys
-      if dropped.any?
-        raise StandardAPI::UnpermittedParameters.new(dropped) if raise_on_unpermitted_parameters
-        model_params.slice(*dropped).permit
-      end
+      dropped = (model_params.keys - permitted_params.keys - nested_keys) + dropped
+      unpermitted_parameters!(dropped)
 
       # What's kept was checked above, and the nested records were filtered by
       # their own Policy
@@ -412,6 +407,39 @@ module StandardAPI
     def write_nested_record(record, params, policy)
       record.assign_attributes(filter_model_params(record, params, allow_id: true, policy: policy))
       record
+    end
+
+    # Refuses +keys+, the params a write sent that its Policy doesn't let
+    # through, with a 400 (StandardAPI::UnpermittedParameters), or logs them as
+    # strong parameters do, or neither, per
+    # StandardAPI.action_on_unpermitted_parameters.
+    def unpermitted_parameters!(keys)
+      return if keys.empty?
+
+      case StandardAPI.action_on_unpermitted_parameters
+      when :raise
+        raise StandardAPI::UnpermittedParameters.new(keys)
+      when :log
+        ActiveSupport::Notifications.instrument('unpermitted_parameters.action_controller', keys: keys,
+          context: { controller: self.class.name, action: action_name, request: request, params: request&.filtered_parameters })
+      end
+    end
+
+    # The keys of +sent+, a param, that +kept+, what a strong parameters
+    # permit kept of it, left out, named from +name+ as in name[key].
+    def unpermitted_param_keys(sent, kept, name)
+      case sent
+      when ActionController::Parameters, Hash
+        return [name] if !kept.is_a?(ActionController::Parameters) && !kept.is_a?(Hash)
+        sent.keys.flat_map do |key|
+          kept.has_key?(key) ? unpermitted_param_keys(sent[key], kept[key], "#{name}[#{key}]") : ["#{name}[#{key}]"]
+        end
+      when Array
+        return [name] if !kept.is_a?(Array) || kept.size != sent.size
+        sent.zip(kept).flat_map { |s, k| unpermitted_param_keys(s, k, "#{name}[]") }.uniq
+      else
+        kept.nil? && !sent.nil? ? [name] : []
+      end
     end
 
     # Whether +value+, a param, is what an attribute of +kind+ takes
@@ -643,7 +671,7 @@ module StandardAPI
 
     def limit
       if resource_limit
-        limit = params.permit(:limit)[:limit]&.to_i || default_limit
+        limit = limit_param&.to_i || default_limit
 
         if !limit
           raise StandardAPI::ParameterMissing.new(:limit)
@@ -653,8 +681,14 @@ module StandardAPI
 
         limit
       else
-        params.permit(:limit)[:limit]
+        limit_param
       end
+    end
+
+    def limit_param
+      limit = params[:limit]
+      raise StandardAPI::UnpermittedParameters.new([:limit]) if !limit.nil? && !limit.is_a?(String) && !limit.is_a?(Integer)
+      limit
     end
 
     CALCULATE_FUNCTIONS = %w(minimum maximum average sum count).freeze
