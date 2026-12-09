@@ -316,7 +316,8 @@ counting reveals no more than filtering on each value and counting does.
 ###### Writes
 
 What a create or update may set is what the Policy declares `writable`.
-Anything else in the params is dropped, as strong parameters drop it:
+Anything else in the params is refused with a 400, and nothing is written
+(see `action_on_unpermitted_parameters` below):
 
     class PhotoPolicy < StandardAPI::Policy
       attributes :caption, :metadata, writable: true    # metadata, a jsonb column, takes an object or null
@@ -331,16 +332,31 @@ strong parameters permit as a scalar (a String, Numeric, `true`, `false`,
 an array column; or an object or `null` for a `json` or `jsonb` one, holding
 any JSON value nested to any depth, as `schema/write.json` describes it. A
 value of another shape, ie. an object sent to a string column or an array sent
-to a json column, is dropped. A strong parameters permit, as an Array, takes
+to a json column, is refused the same way. A strong parameters permit, as an Array, takes
 its place, and is applied with strong parameters, ie.
 `writable: { permit: [] }` for a json column that holds an array. It also
 takes `null`, which strong parameters would drop, so a permitted column can be
 cleared. `on: :create` or `on: :update` permits
 it only on one; a model, ie. for the schema, is a create.
 
-What's dropped is reported as strong parameters report an unpermitted
-parameter, per `config.action_controller.action_on_unpermitted_parameters`:
-logged, raised, or neither. The params of a writable association aren't.
+What's refused is the model's params and those of its nested records that
+the Policies don't let through: an unwritable key, a value of a shape it
+doesn't take, one a failing `writable: { if: }` leaves out, and a key outside
+a `writable: { permit: }` shape, named as in `metadata[b]`. The params of a
+writable association aren't refused. StandardAPI decides this from the
+Policy, not strong parameters, so Rails'
+`config.action_controller.action_on_unpermitted_parameters` doesn't come into
+it, and other params, ie. `limit`, `where` or `include`, aren't affected.
+
+`config.standard_api.action_on_unpermitted_parameters` sets what's done
+instead, as Rails' setting does for strong parameters:
+
+    # config/application.rb
+    config.standard_api.action_on_unpermitted_parameters = :raise # the default: a 400 (StandardAPI::UnpermittedParameters)
+    config.standard_api.action_on_unpermitted_parameters = :log   # drop it, and log it as strong parameters do
+    config.standard_api.action_on_unpermitted_parameters = false  # drop it
+
+It's `StandardAPI.action_on_unpermitted_parameters` at runtime.
 
 `record_policy(record).writable_attributes` gives what the Policy permits, as
 name => what it takes:
@@ -368,8 +384,7 @@ run like an attribute's, for the record being written, or nil for a model, so
     end
 
 One that fails leaves it unpermitted, as if it weren't writable, so it's
-dropped, or raises per `action_on_unpermitted_parameters`. To reject a write
-with a 400 whatever that's set to, raise in a `before_write`.
+refused, or dropped, per `action_on_unpermitted_parameters`.
 
 `writable` on its own permits names without declaring them, so they aren't
 rendered: a password, or an `attr_accessor`. It takes `on:`, `if:` and

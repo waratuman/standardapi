@@ -22,6 +22,12 @@ require 'standard_api/active_record/connection_adapters/abstract/schema_statemen
 require 'standard_api/railtie'
 
 module StandardAPI
+  # What a create or update does with a param its Policy doesn't
+  # make writable: :raise refuses it with a 400
+  # (StandardAPI::UnpermittedParameters), :log drops and logs it, false
+  # drops it. Set with config.standard_api.action_on_unpermitted_parameters.
+  mattr_accessor :action_on_unpermitted_parameters, default: :raise
+
   autoload :Policy, 'standard_api/policy'
   autoload :Policies, 'standard_api/policies'
   autoload :Middleware, 'standard_api/middleware'

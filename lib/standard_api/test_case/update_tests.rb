@@ -17,7 +17,7 @@ module StandardAPI
         # the update
         was = m.class.find(m.id)
 
-        put resource_path(:update, :id => m.id, format: format), params: { singular_name => attrs }, as: as
+        drop_unpermitted { put resource_path(:update, :id => m.id, format: format), params: { singular_name => attrs }, as: as }
         assert_response :ok, "Updating #{m.class.name} with #{attrs.inspect}"
 
         # Only what the Policy makes writable on update, and doesn't assign,
@@ -44,7 +44,7 @@ module StandardAPI
         attrs = attributes_for(singular_name).select{|k,v| !model.readonly_attributes.include?(k.to_s) }
         create_webmocks(attrs)
 
-        put resource_path(:update, :id => m.id), params: { singular_name => attrs }
+        drop_unpermitted { put resource_path(:update, :id => m.id), params: { singular_name => attrs } }
 
         assert_redirected_to m
       end
@@ -61,7 +61,7 @@ module StandardAPI
 
         was = m.class.find(m.id)
 
-        put resource_path(:update, id: m.id, format: format), params: { singular_name => attrs }, as: as
+        drop_unpermitted { put resource_path(:update, id: m.id, format: format), params: { singular_name => attrs }, as: as }
         assert_response :ok, "Updating #{m.class.name} with #{attrs.inspect}"
 
         # (m.attribute_names & attrs.keys.map(&:to_s)).each do |test_key|
@@ -84,7 +84,7 @@ module StandardAPI
         attrs = attributes_for(singular_name, :invalid).select{|k,v| !model.readonly_attributes.include?(k.to_s) }
         create_webmocks(attrs)
 
-        put resource_path(:update, :id => m.id), params: { singular_name => attrs }, as: :json
+        drop_unpermitted { put resource_path(:update, :id => m.id), params: { singular_name => attrs }, as: :json }
         assert_response :bad_request, "Updating #{m.class.name} with invalid attributes #{attrs.inspect}"
         assert JSON.parse(@response.body)['errors']
       end
@@ -99,7 +99,7 @@ module StandardAPI
           as = file_upload ? nil : :json
           format = as ? nil : :json
 
-          put resource_path(:update, :id => m.id, format: format), params: { include: includes, singular_name => attrs }, as: as
+          drop_unpermitted { put resource_path(:update, :id => m.id, format: format), params: { include: includes, singular_name => attrs }, as: as }
           assert_response :ok, "Updating #{m.class.name} with #{attrs.inspect}"
 
           controller_model = @controller.instance_variable_get("@#{singular_name}")
@@ -153,7 +153,7 @@ module StandardAPI
           { id: m.id + 1 }
         end
         assert_raises(::ActiveRecord::RecordNotFound) do
-          put resource_path(:update, :id => m.id), as: :json
+          drop_unpermitted { put resource_path(:update, :id => m.id), as: :json }
         end
       end
 

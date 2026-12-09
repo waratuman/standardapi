@@ -12,7 +12,7 @@ module StandardAPI
         as = file_upload ? nil : :json
 
         assert_difference("#{model.name}.count") do
-          post resource_path(:create), params: { singular_name => attrs }, as: as
+          drop_unpermitted { post resource_path(:create), params: { singular_name => attrs }, as: as }
 
           break if as != :json
 
@@ -46,7 +46,7 @@ module StandardAPI
         as = file_upload ? nil : :json
 
         assert_difference("#{model.name}.count") do
-          post resource_path(:create), params: {singular_name => attrs}, as: as
+          drop_unpermitted { post resource_path(:create), params: {singular_name => attrs}, as: as }
 
           break if as != :json
 
@@ -79,7 +79,7 @@ module StandardAPI
         as = file_upload ? nil : :json
 
         assert_difference("#{model.name}.count", 0) do
-          post resource_path(:create), params: { singular_name => attrs }, as: as
+          drop_unpermitted { post resource_path(:create), params: { singular_name => attrs }, as: as }
           assert_response :bad_request
           json = JSON.parse(response.body)
           assert json.is_a?(Hash)
@@ -98,7 +98,7 @@ module StandardAPI
         create_webmocks(attrs)
 
         assert_difference("#{model.name}.count") do
-          post resource_path(:create), params: { singular_name => attrs }, as: :html
+          drop_unpermitted { post resource_path(:create), params: { singular_name => attrs }, as: :html }
           assert_response :redirect
         end
       end
@@ -117,7 +117,7 @@ module StandardAPI
         create_webmocks(attrs)
 
         assert_difference("#{model.name}.count", 0) do
-          post resource_path(:create), params: { singular_name => attrs }, as: :html
+          drop_unpermitted { post resource_path(:create), params: { singular_name => attrs }, as: :html }
           assert_response :bad_request
         end
       end
@@ -131,7 +131,7 @@ module StandardAPI
           as = file_upload ? nil : :json
 
           assert_difference("#{model.name}.count") do
-            post resource_path(:create), params: { singular_name => attrs, include: includes }, as: as
+            drop_unpermitted { post resource_path(:create), params: { singular_name => attrs, include: includes }, as: as }
 
             break if as != :json
 
