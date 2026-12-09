@@ -14,7 +14,7 @@ json.object! do
           json.set! name do
             partial = model_partial(association.klass)
             # TODO limit causes preloaded assocations to reload
-            sub_records = record.send(name)
+            sub_records = record.public_send(name)
 
             # Apply the controller's mask for the included association's table, so
             # row-level scoping (e.g. hiding restricted rows) is enforced on
@@ -40,7 +40,7 @@ json.object! do
         end
         json.cache_if!(can_cache, can_cache ? [name, association_cache_key(record, name, sub_include)] : nil) do
           json.set! name do
-            value = record.send(name)
+            value = record.public_send(name)
             if value.nil?
               json.value! nil
             else

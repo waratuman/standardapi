@@ -13,7 +13,7 @@ policy.includes(includes).each do |name, sub_include, sub_policy|
           partial = model_partial(association.klass)
 
           # TODO limit causes preloaded assocations to reload
-          sub_records = record.send(name)
+          sub_records = record.public_send(name)
 
           # Apply the controller's mask for the included association's table, so
           # row-level scoping (e.g. hiding restricted rows) is enforced on
@@ -49,7 +49,7 @@ policy.includes(includes).each do |name, sub_include, sub_policy|
 
       json.set! name do
         json.cache_if!(can_cache, can_cache ? cache_key : nil) do
-          value = record.send(name)
+          value = record.public_send(name)
           if value.nil?
             json.null!
           else

@@ -144,7 +144,7 @@ module StandardAPI
 
       # The value of attribute +name+ to render (Policy#value)
       def value(name)
-        policy ? policy.value(record, name) : record.send(name)
+        policy ? policy.value(record, name) : record.public_send(name)
       end
 
       # Whether it hides +name+: an attribute or association of the model, or

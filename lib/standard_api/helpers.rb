@@ -7,8 +7,8 @@ module StandardAPI
     # the record's. An override of serialize_attribute should read the value
     # with this.
     def attribute_value(record, name)
-      policy = controller.send(:rendering_policy, record) if respond_to?(:controller) && controller.respond_to?(:rendering_policy, true)
-      policy ? policy.value(record, name) : record.send(name)
+      policy = rendering_policy(record) if respond_to?(:rendering_policy)
+      policy ? policy.value(record, name) : record.public_send(name)
     end
 
     def serialize_attribute(json, record, name, type)
@@ -79,12 +79,12 @@ module StandardAPI
     # Parameters not permitted as sent, for the method to permit.
     def included_method_value(record, name, sub_include)
       params = sub_include['params'] if sub_include.is_a?(Hash)
-      return record.send(name) if params.nil?
+      return record.public_send(name) if params.nil?
 
       if params.is_a?(Hash) || (params.is_a?(ActionController::Parameters) && params.permitted?)
         params = params.to_h.deep_symbolize_keys
       end
-      record.send(name, params)
+      record.public_send(name, params)
     end
 
     # The records to render for +value+, what a method rendered as an include
@@ -170,7 +170,7 @@ module StandardAPI
       association = record.class.reflect_on_association(relation)
       return true if association.nil?
 
-      klass = association.polymorphic? ? record.send(association.foreign_type)&.constantize : association.klass
+      klass = association.polymorphic? ? record.public_send(association.foreign_type)&.constantize : association.klass
       return false if klass.nil?
 
       # Included collections are row filtered through #mask, so which rows land
@@ -196,18 +196,18 @@ module StandardAPI
 
     def association_cache_key(record, relation, subincludes)
       timestamp = ["#{relation}_cached_at"] + cached_at_columns_for_includes(subincludes).map {|c| "#{relation}_#{c}"}
-      timestamp = (timestamp & record.class.column_names).map! { |col| record.send(col) }
+      timestamp = (timestamp & record.class.column_names).map! { |col| record.public_send(col) }
       timestamp = timestamp.max
 
       case association = record.class.reflect_on_association(relation)
       when ::ActiveRecord::Reflection::HasManyReflection, ::ActiveRecord::Reflection::HasAndBelongsToManyReflection, ::ActiveRecord::Reflection::HasOneReflection, ::ActiveRecord::Reflection::ThroughReflection
         "#{record.model_name.cache_key}/#{record.id}/#{includes_to_cache_key(relation, subincludes)}-#{timestamp.utc.to_fs(record.cache_timestamp_format)}"
       when ::ActiveRecord::Reflection::BelongsToReflection
-        klass = association.options[:polymorphic] ? record.send(association.foreign_type).constantize : association.klass
+        klass = association.options[:polymorphic] ? record.public_send(association.foreign_type).constantize : association.klass
         if subincludes.empty?
-          "#{klass.model_name.cache_key}/#{record.send(association.foreign_key)}-#{timestamp.utc.to_fs(klass.cache_timestamp_format)}"
+          "#{klass.model_name.cache_key}/#{record.public_send(association.foreign_key)}-#{timestamp.utc.to_fs(klass.cache_timestamp_format)}"
         else
-          "#{klass.model_name.cache_key}/#{record.send(association.foreign_key)}/#{digest_hash(sort_hash(subincludes))}-#{timestamp.utc.to_fs(klass.cache_timestamp_format)}"
+          "#{klass.model_name.cache_key}/#{record.public_send(association.foreign_key)}/#{digest_hash(sort_hash(subincludes))}-#{timestamp.utc.to_fs(klass.cache_timestamp_format)}"
         end
       else
         raise ArgumentError, 'Unkown association type'
