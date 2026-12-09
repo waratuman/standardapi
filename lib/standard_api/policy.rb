@@ -708,7 +708,7 @@ module StandardAPI
     # +value+, or else the record's own
     def value(record, name)
       value = builder_for(record).values[name.to_s]
-      value ? resolve(value, record) : record.send(name)
+      value ? resolve(value, record) : record.public_send(name)
     end
 
     # Whether +record+, or a model with nil, renders an include of association

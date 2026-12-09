@@ -13,7 +13,7 @@ module StandardAPI
 
     def self.included(klass)
       klass.include StandardAPI::Policies
-      klass.helper_method :includes, :record_policy, :policy_varies?,
+      klass.helper_method :includes, :record_policy, :rendering_policy, :policy_varies?,
         :masked?, :mask_affect?, :orders, :model, :models, :resource_limit,
         :default_limit, :mask
       klass.before_action :set_standardapi_headers
