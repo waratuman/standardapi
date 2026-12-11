@@ -78,6 +78,10 @@
   Controllers are loaded at boot and after each reload to find them. Two ACLs
   that would define the same method, ie. nested in two controllers of one
   model, raise `StandardAPI::InvalidConfiguration`.
+- A `where` activerecord-filter can't build, ie. one that raises
+  `ActiveRecord::UnkownFilterError`, is rejected with a 400 and the error's
+  message, as an order `ActiveRecord::Sort` can't build
+  (`ActiveRecord::Sort::InvalidSort`) already is.
 
 ### Deprecated
 
