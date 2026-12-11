@@ -4,7 +4,11 @@
 
 ### Breaking changes
 
-- Require Ruby 3.3 or later and activerecord-sort 8.1 or later, below 9.
+- Require Ruby 3.3 or later, activerecord-sort 9 and activerecord-filter 10.
+  Their errors are `ActiveRecord::InvalidSort` (was
+  `ActiveRecord::Sort::InvalidSort`) and `ActiveRecord::InvalidFilter` (was
+  `ActiveRecord::UnkownFilterError`); both subclass
+  `ActiveRecord::StatementInvalid`.
 - Replace `Controller#excludes_for(klass)` with per-record ACL
   `excludes(record)` rules.
 - Ordering through an association listed by name in ACL `orders`, ie.
@@ -79,9 +83,9 @@
   that would define the same method, ie. nested in two controllers of one
   model, raise `StandardAPI::InvalidConfiguration`.
 - A `where` activerecord-filter can't build, ie. one that raises
-  `ActiveRecord::UnkownFilterError`, is rejected with a 400 and the error's
-  message, as an order `ActiveRecord::Sort` can't build
-  (`ActiveRecord::Sort::InvalidSort`) already is.
+  `ActiveRecord::InvalidFilter`, is rejected with a 400 and the error's
+  message, as an order activerecord-sort can't build
+  (`ActiveRecord::InvalidSort`) already is.
 
 ### Deprecated
 

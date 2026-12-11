@@ -789,7 +789,7 @@ class PropertiesControllerTest < ActionDispatch::IntegrationTest
   test 'where activerecord-filter can not build is a bad request' do
     # A has_and_belongs_to_many join table is permitted by name, so a filter
     # on a column it doesn't join on reaches activerecord-filter, which raises
-    # ActiveRecord::UnkownFilterError
+    # ActiveRecord::InvalidFilter
     ApplicationController.class_eval do
       private def property_wheres
         [ :id, :photos_properties ]
