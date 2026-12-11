@@ -22,8 +22,8 @@ Gem::Specification.new do |spec|
   spec.add_runtime_dependency 'rails', '>= 8.0.0'
   spec.add_runtime_dependency 'activesupport', '>= 8.0.0'
   spec.add_runtime_dependency 'actionpack', '>= 8.0.0'
-  spec.add_runtime_dependency 'activerecord-sort', '~> 8', '>= 8.1.0'
-  spec.add_runtime_dependency 'activerecord-filter', '>= 8.1.0'
+  spec.add_runtime_dependency 'activerecord-sort', '~> 9'
+  spec.add_runtime_dependency 'activerecord-filter', '~> 10'
 
   spec.add_development_dependency 'pg'
   spec.add_development_dependency 'sqlite3'
@@ -40,6 +40,7 @@ Gem::Specification.new do |spec|
   spec.add_development_dependency "byebug"
   spec.add_development_dependency 'mocha'
   spec.add_development_dependency 'benchmark-ips'
+  spec.add_development_dependency 'json_schemer'
   # spec.add_development_dependency 'turbostreamer'
   # spec.add_development_dependency 'wankel'
   # spec.add_development_dependency 'ruby-prof'
