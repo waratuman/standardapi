@@ -4,7 +4,11 @@
 
 ### Breaking changes
 
-- Require Ruby 3.3 or later and activerecord-sort 8.1 or later, below 9.
+- Require Ruby 3.3 or later, activerecord-sort 9 and activerecord-filter 10.
+  Their errors are `ActiveRecord::InvalidSort` (was
+  `ActiveRecord::Sort::InvalidSort`) and `ActiveRecord::InvalidFilter` (was
+  `ActiveRecord::UnkownFilterError`); both subclass
+  `ActiveRecord::StatementInvalid`.
 - Remove `StandardAPI::AccessControlList`. Each model's Policy declares what
   a create or update may write (`writable`, `association ..., writable:`)
   and sets or checks per record (`assign`, `before_write`).
@@ -363,6 +367,10 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
 
 ### Added
 
+- A `where` activerecord-filter can't build, ie. one that raises
+  `ActiveRecord::InvalidFilter`, is rejected with a 400 and the error's
+  message, as an order activerecord-sort can't build
+  (`ActiveRecord::InvalidSort`) already is.
 - `record_policy(record_or_model, policy)` gives a `StandardAPI::Policy::Record`,
   what a record renders: `attributes`, `attribute?`, `includes`, `include?`,
   `association_policy`, `orderable`, `required_orders`, `filterable`,

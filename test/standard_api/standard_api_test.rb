@@ -526,6 +526,18 @@ class PropertiesControllerTest < ActionDispatch::IntegrationTest
     assert_not json[other.id].has_key?('photos')
   end
 
+  test 'where activerecord-filter can not build is a bad request' do
+    # A has_and_belongs_to_many join table permitted by name reaches
+    # activerecord-filter, which raises ActiveRecord::InvalidFilter for a
+    # filter on a column it doesn't join on
+    create(:property)
+    with_model_policy(Property, Class.new(PropertyPolicy) { filterable :photos_properties }) do
+      get properties_path(format: 'json'), params: { limit: 1, where: { photos_properties: { property_id: 1 } } }
+    end
+    assert_response :bad_request
+    assert_equal 'Unkown filter "photos_properties" for Property.', response.body
+  end
+
   test 'include with when key only reads attributes' do
     create(:property, photos: [create(:photo)])
 
