@@ -786,6 +786,24 @@ class PropertiesControllerTest < ActionDispatch::IntegrationTest
     assert_equal 'found unpermitted parameter: "updated_at"', response.body
   end
 
+  test 'where activerecord-filter can not build is a bad request' do
+    # A has_and_belongs_to_many join table is permitted by name, so a filter
+    # on a column it doesn't join on reaches activerecord-filter, which raises
+    # ActiveRecord::InvalidFilter
+    ApplicationController.class_eval do
+      private def property_wheres
+        [ :id, :photos_properties ]
+      end
+    end
+
+    create(:property)
+    get properties_path(where: { photos_properties: { property_id: 1 } }, limit: 1, format: 'json')
+    assert_response :bad_request
+    assert_equal 'Unkown filter "photos_properties" for Property.', response.body
+  ensure
+    ApplicationController.send(:remove_method, :property_wheres)
+  end
+
   test 'order through an association uses the associated ACL' do
     b = create(:account, property: create(:property, name: 'b'))
     a = create(:account, property: create(:property, name: 'a'))
