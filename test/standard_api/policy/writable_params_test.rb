@@ -116,25 +116,32 @@ class PolicyWritableParamsTest < ActionDispatch::IntegrationTest
     })
   end
 
-  test 'what is dropped is reported as strong parameters report an unpermitted parameter' do
+  test 'what is dropped is reported per StandardAPI.action_on_unpermitted_parameters' do
     reported = []
     subscriber = ActiveSupport::Notifications.subscribe('unpermitted_parameters.action_controller') { |*, payload| reported << payload[:keys] }
-    ActionController::Parameters.stubs(:action_on_unpermitted_parameters).returns(:log)
+    StandardAPI.stubs(:action_on_unpermitted_parameters).returns(:log)
 
     # account and account_id are written through the association, so aren't
-    # reported
+    # reported. Nor is a model param named controller let through.
     params = { format: { 'a' => 1 }, account_id: 1, account: nil, bogus: 1, controller: 'photos' }
     PhotosController.new.send(:filter_model_params, Photo.new, ActionController::Parameters.new(params))
-    assert_equal [['format', 'bogus']], reported
+    assert_equal [['format', 'bogus', 'controller']], reported
 
     reported.clear
     PhotosController.new.send(:filter_model_params, Photo.new, ActionController::Parameters.new(format: 'png'))
     assert_equal [], reported
 
-    ActionController::Parameters.stubs(:action_on_unpermitted_parameters).returns(:raise)
-    assert_raises(ActionController::UnpermittedParameters) do
+    StandardAPI.stubs(:action_on_unpermitted_parameters).returns(:raise)
+    assert_raises(StandardAPI::UnpermittedParameters) do
       PhotosController.new.send(:filter_model_params, Photo.new, ActionController::Parameters.new(bogus: 1))
     end
+
+    # Strong parameters' own setting doesn't come into it
+    StandardAPI.stubs(:action_on_unpermitted_parameters).returns(false)
+    ActionController::Parameters.stubs(:action_on_unpermitted_parameters).returns(:raise)
+    reported.clear
+    assert_equal({}, PhotosController.new.send(:filter_model_params, Photo.new, ActionController::Parameters.new(bogus: 1)).to_h)
+    assert_equal [], reported
   ensure
     ActiveSupport::Notifications.unsubscribe(subscriber)
   end

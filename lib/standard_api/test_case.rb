@@ -51,6 +51,16 @@ module StandardAPI::TestCase
     end
   end
 
+  # The generic create and update tests send a factory's attributes,
+  # which can hold more than the Policy makes writable, so it's dropped
+  def drop_unpermitted
+    was = StandardAPI.action_on_unpermitted_parameters
+    StandardAPI.action_on_unpermitted_parameters = false
+    yield
+  ensure
+    StandardAPI.action_on_unpermitted_parameters = was
+  end
+
   def supports_format(format, action=nil)
     count = controller_class.view_paths.count do |path|
       !Dir.glob("#{path.instance_variable_get(:@path)}/{#{model.name.underscore},application}/**/#{action || '*'}.#{format}*").empty?
