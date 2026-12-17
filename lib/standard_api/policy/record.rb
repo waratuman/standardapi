@@ -73,6 +73,12 @@ module StandardAPI
         !!policy&.association?(record, name)
       end
 
+      # The JSON Schema of what the computed method +name+ returns
+      # (Policy#include_schema), nil when it has none or there's no Policy
+      def include_schema(name)
+        policy&.include_schema(name)
+      end
+
       # The names of the attributes and associations of the model a request
       # may order by (Policy#permitted_orders), decided for the model whatever
       # the record. Without a Policy, nothing can be.

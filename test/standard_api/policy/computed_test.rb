@@ -37,6 +37,31 @@ class PolicyComputedTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test 'computed takes schema with params, policy and types' do
+    empty_policy_class { computed :owner, types: ['Account'], params: {}, schema: { type: 'object' } }
+    empty_policy_class { computed :owner, policy: AccountPolicy, schema: :owner_schema }
+    empty_policy_class { computed :owner, schema: -> { {} } }
+  end
+
+  test 'a schema that is not a Hash, Symbol or Proc raises when declared' do
+    ['object', [{}], nil, 1].each do |schema|
+      assert_raises(ArgumentError, schema.inspect) { empty_policy_class { computed :owner, schema: schema } }
+      assert_raises(ArgumentError, schema.inspect) { StandardAPI::Policy::Builder.new.computed(:owner, schema: schema) }
+    end
+  end
+
+  test 'a schema Symbol or Proc that does not give a Hash raises when described' do
+    with_camera_policy(proc { computed :history, schema: -> { 'object' } }) do
+      assert_raises(ArgumentError) { CamerasController.new.send(:model_policy, Camera).include_schema(:history) }
+    end
+  end
+
+  test "an association can't take schema" do
+    error = assert_raises(ArgumentError) { empty_policy_class { association :photo, schema: {} } }
+    assert_match "association photo can't take schema:; it's described from its model", error.message
+    assert_raises(ArgumentError) { empty_policy_class { associations :photo, :account, schema: {} } }
+  end
+
   test 'a name is declared with association or computed, not both' do
     assert_raises(ArgumentError) { StandardAPI::Policy::Builder.new.association(:photo).computed(:photo) }
     assert_raises(ArgumentError) { StandardAPI::Policy::Builder.new.computed(:specs).association(:specs) }

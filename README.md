@@ -555,7 +555,7 @@ permitted by every one: above, `include[owner][where]` is only permitted on what
 `NamePolicy` makes filterable too. A Policy it gives a record that's neither
 raises `ArgumentError`.
 
-The same goes for `computed`, which takes `policy`, `policies`, `types`, `if`
+The same goes for `computed`, which takes `policy`, `policies`, `types`, `schema`, `if`
 and `unless` as `association` does: a record its method returns, or a relation
 or an Array of records, renders as the records of an association do, with
 their own Policy or the `policy` given. Plain JSON data it returns, nil, a String, Symbol, Numeric,
@@ -588,6 +588,20 @@ accepts, so one that's sent params takes an argument. What a method returns is
 rendered as above, so `include[photos_by_format][params][format]=png` can
 include `account` of the photos too. Every Policy its records can render with
 has to give it the same params. `params` is only for `computed`; on an
+association it raises `ArgumentError`.
+
+`schema/read` describes an association from its model, but can't tell what a
+computed method returns, so it gives `{}`. `schema` describes it, as a JSON
+Schema, a Hash (Symbol keys are fine), or a Symbol naming a method or a Proc
+that returns one, run on the Policy without a record:
+
+    computed :history, schema: { type: 'object', properties: { class: { type: 'string' } } }
+    computed :specs, schema: :specs_schema
+    computed :readings, schema: -> { { type: 'array', items: reading_schema } }
+
+It's described as given, with no `null` added: a method that can return nil
+has to say so, ie. `type: ['object', 'null']`. It only changes the schema
+documents, not what renders. `schema` is only for `computed`; on an
 association it raises `ArgumentError`.
 
 **It replaces their own Policy, so nothing their own Policy hides is hidden
