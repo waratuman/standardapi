@@ -367,6 +367,9 @@ name `:read_schema`, `:write_schema` or `:query_schema` instead.
 
 ### Added
 
+- `computed` takes `schema:`, a JSON Schema, or a Symbol or Proc that returns
+  one, for what the method returns. `schema/read` describes the include with
+  it instead of `{}`.
 - A `where` activerecord-filter can't build, ie. one that raises
   `ActiveRecord::InvalidFilter`, is rejected with a 400 and the error's
   message, as an order activerecord-sort can't build

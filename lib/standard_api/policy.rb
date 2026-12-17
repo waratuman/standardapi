@@ -46,7 +46,7 @@ module StandardAPI
       }.freeze
       OPTIONS = (DEFAULTS.keys - [:name, :type]).freeze
       ASSOCIATION_OPTIONS = [:policy, :policies, :types, :autoinclude].freeze
-      COMPUTED_OPTIONS = [:policy, :policies, :types, :params, :autoinclude].freeze
+      COMPUTED_OPTIONS = [:policy, :policies, :types, :params, :schema, :autoinclude].freeze
       WRITABLE_OPTIONS = [:on, :permit, :policy, :if, :unless].freeze
       ASSIGN_OPTIONS = [:on, :with].freeze
       BEFORE_WRITE_OPTIONS = [:on].freeze
@@ -115,6 +115,17 @@ module StandardAPI
         params = options[:params]
         if !params.is_a?(Array) && params != {} && !params.is_a?(Symbol) && !params.is_a?(Proc)
           raise ArgumentError, "the params of method #{name} must be an Array of the params it takes, {} for any, or a Symbol or a Proc given them"
+        end
+      end
+
+      # Raises ArgumentError if the +schema+ of +options+, the options of the
+      # computed +name+, isn't a Hash, or a Symbol or Proc that gives one
+      def self.computed_schema_option(name, options)
+        return if !options.key?(:schema)
+
+        schema = options[:schema]
+        if !schema.is_a?(Hash) && !schema.is_a?(Symbol) && !schema.is_a?(Proc)
+          raise ArgumentError, "the schema of method #{name} must be a Hash, or a Symbol or a Proc that gives one"
         end
       end
 
@@ -308,6 +319,12 @@ module StandardAPI
       # Parameters, that returns what's passed, or raises
       # StandardAPI::UnpermittedParameters to reject them. It's called without
       # arguments when none are sent.
+      #
+      # +schema+ describes what it returns, as a JSON Schema, in place of the
+      # <tt>{}</tt> schema/read gives it. It's a Hash, or a Symbol naming a
+      # method, or a Proc, run on the Policy without a record, that returns
+      # one (see Policy#include_schema). It's described as given: a method
+      # that can return nil must say so. It doesn't change what renders.
       def computed(*names, **options)
         names.each do |name|
           name = name.to_s
@@ -321,6 +338,7 @@ module StandardAPI
           raise ArgumentError, "unknown options for computed #{name}: #{unknown.join(', ')}" if !unknown.empty?
           Builder.association_policies_option(name, (@association_options[name] || {}).merge(name_options))
           Builder.association_params_option(name, name_options)
+          Builder.computed_schema_option(name, name_options)
 
           (@association_options[name] ||= { computed: true }).merge!(name_options)
           (@association_conditions[name] ||= []).concat(conditions.to_a) if !conditions.empty?
@@ -526,6 +544,7 @@ module StandardAPI
       def computed(*names, **options)
         names.each { |name| validate_included(name, options, 'computed') }
         names.each { |name| Builder.association_params_option(name, options) }
+        names.each { |name| Builder.computed_schema_option(name, options) }
         add_step(varies: association_varies(options)) { computed(*names, **options) }
       end
 
@@ -645,6 +664,9 @@ module StandardAPI
       def validate_association(name, options)
         policy = options[:policy]
         validate_included(name, options, 'association')
+        if options.key?(:schema)
+          raise ArgumentError, "association #{name} can't take schema:; it's described from its model"
+        end
         if options.key?(:params)
           raise ArgumentError, "association #{name} can't take params:; declare a method that does with computed"
         end
@@ -719,12 +741,12 @@ module StandardAPI
     end
 
     # What a request may include, as name => { policy:, policies:, types:,
-    # params:, autoinclude:, attribute: }: each declared association or
+    # params:, schema:, autoinclude:, attribute: }: each declared association or
     # computed method, with the Policy class its +policy+ gives for a model
     # (a nil record), every Policy its records can render with (that one,
     # nil being their own, and those +policies+ lists), the models its
-    # +types+ name, whether a computed method takes +params+, and whether
-    # it renders without being asked for (+autoinclude+); and each declared
+    # +types+ name, whether a computed method takes +params+ or has a
+    # +schema+, and whether it renders without being asked for (+autoinclude+); and each declared
     # attribute, with +attribute+ true and its +autoinclude+. +if+ and
     # +unless+ don't apply, as they only hide it per record. Raises
     # ArgumentError for an +association+ the model doesn't have, or
@@ -738,13 +760,13 @@ module StandardAPI
           policy = association_policy(nil, name)
           [name, {
             policy: policy, policies: [policy, *options[:policies]].uniq, types: types,
-            params: options.key?(:params), autoinclude: !!options[:autoinclude], attribute: false
+            params: options.key?(:params), schema: options.key?(:schema), autoinclude: !!options[:autoinclude], attribute: false
           }]
         end
         builder.attribute_autoincludes.each do |name, autoinclude|
           next if includes.key?(name)
 
-          includes[name] = { policy: nil, policies: [nil], types: [], params: false, autoinclude: autoinclude, attribute: true }
+          includes[name] = { policy: nil, policies: [nil], types: [], params: false, schema: false, autoinclude: autoinclude, attribute: true }
         end
         includes.with_indifferent_access
       end
@@ -766,6 +788,24 @@ module StandardAPI
       when Hash then params
       else permit_include_params(name, params, permit)
       end
+    end
+
+    # The JSON Schema of what the computed method +name+ returns, as its
+    # +schema+ declares (see Builder#computed): the Hash, or what its Symbol
+    # or Proc returns without a record, with String keys. Nil when it has
+    # none.
+    def include_schema(name)
+      name = name.to_s
+      @include_schemas ||= {}
+      return @include_schemas[name] if @include_schemas.key?(name)
+
+      schema = builder_for(nil).association_options.dig(name, :schema)
+      schema = resolve(schema, nil) if schema.is_a?(Proc) || schema.is_a?(Symbol)
+      if !schema.nil? && !schema.is_a?(Hash)
+        raise ArgumentError, "the schema of method #{name} must give a Hash"
+      end
+
+      @include_schemas[name] = schema&.deep_stringify_keys
     end
 
     # What a request may order by, for a model (a nil record): the names of

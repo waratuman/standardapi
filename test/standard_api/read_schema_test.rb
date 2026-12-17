@@ -1,6 +1,7 @@
 require 'standard_api/test_helper'
 
 class ReadSchemaTest < ActionDispatch::IntegrationTest
+  include PolicyTestHelper
 
   def read_schema(path, **params)
     get path, params: params
@@ -156,6 +157,46 @@ class ReadSchemaTest < ActionDispatch::IntegrationTest
     schema = read_schema(read_schema_properties_path(format: 'json'), include: 'english_name')
 
     assert_equal({}, schema.dig('properties', 'english_name'))
+  end
+
+  def camera_read_schema(declarations, include: 'history')
+    with_camera_policy(declarations) { return read_schema(read_schema_cameras_path(format: 'json'), include: include) }
+  end
+
+  test 'Controller#read_schema.json include of a method with a Hash schema' do
+    declarations = proc { computed :history, schema: { type: 'object', properties: { class: { type: ['string', 'null'] } } } }
+    expected = { 'type' => 'object', 'properties' => { 'class' => { 'type' => ['string', 'null'] } } }
+
+    assert_equal expected, camera_read_schema(declarations).dig('properties', 'history')
+    assert_not camera_read_schema(declarations, include: nil)['properties'].key?('history')
+  end
+
+  test 'Controller#read_schema.json include of a method with a Symbol or Proc schema' do
+    symbol = proc do
+      computed :history, schema: :history_schema
+      define_method(:history_schema) { { type: 'array' } }
+    end
+    proc_schema = proc do
+      computed :history, schema: -> { { type: current_requester } }
+      define_method(:current_requester) { 'string' }
+    end
+
+    assert_equal({ 'type' => 'array' }, camera_read_schema(symbol).dig('properties', 'history'))
+    assert_equal({ 'type' => 'string' }, camera_read_schema(proc_schema).dig('properties', 'history'))
+  end
+
+  test 'Controller#read_schema.json include of a method with a schema and a condition' do
+    declarations = proc { computed :history, schema: { type: 'object' }, unless: -> { record&.hidden? } }
+
+    assert_equal({ 'type' => 'object' }, camera_read_schema(declarations).dig('properties', 'history'))
+  end
+
+  test 'Controller#query_schema.json is the same for a method with a schema' do
+    plain = nil
+    with_camera_policy(proc { computed :history }) { plain = read_schema(query_schema_cameras_path(format: 'json')) }
+    with_camera_policy(proc { computed :history, schema: { type: 'object' } }) do
+      assert_equal plain, read_schema(query_schema_cameras_path(format: 'json'))
+    end
   end
 
   test 'Controller#read_schema.json include not permitted' do

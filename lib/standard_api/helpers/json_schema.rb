@@ -366,7 +366,7 @@ module StandardAPI
           # match it
           required << name.to_s if !subincludes.respond_to?(:key?) || !subincludes.key?('when')
           properties[name.to_s] = if !association
-            {}
+            policy.include_schema(name) || {}
           elsif association.polymorphic?
             { 'type' => ['object', 'null'] }
           elsif association.collection?

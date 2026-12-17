@@ -118,6 +118,12 @@ class PropertiesControllerTest < ActionDispatch::IntegrationTest
     assert_nil includes['photos'][:policy]
   end
 
+  test "Policy#declared_includes lists whether a computed method has a schema" do
+    policy = Class.new(StandardAPI::Policy) { computed :history, schema: {}; computed :specs; association :photo }
+    includes = policy.new(CamerasController.new, Camera).declared_includes
+    assert_equal [true, false], includes.values_at(:history, :specs).map { |entry| entry[:schema] }
+  end
+
   test "Includes#sanitize_includes checks an STI subclass against its base class's Policy" do
     sanitize = -> { DocumentsController.new.send(:sanitize_includes, :file, Pdf) }
     assert_raises(StandardAPI::UnpermittedParameters) { sanitize.call }
